@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "demo",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "server/seed-demo.ts"
+      ],
+      "port": 4600
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+<script setup lang="ts">
+import { Plus } from '@lucide/vue';
+import { computed, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import Avatar from '../components/Avatar.vue';
+import PageHead from '../components/PageHead.vue';
+import StatusIcon from '../components/StatusIcon.vue';
+import TaskCard from '../components/TaskCard.vue';
+import { activeUsers, api, localDay, STATUS, store, useLive, write, type Task, type TaskStatus } from '../lib.ts';
+
+const DONE_DAYS = 14;
+const route = useRoute();
+const router = useRouter();
+// Bộ lọc nằm trên URL: gửi link là người khác thấy đúng view đó, tải lại không mất.
+const who = computed(() => Number(route.query.who) || undefined);
+const project = computed(() => Number(route.query.project) || undefined);
+const setFilter = (key: string, v: number | undefined) => router.replace({ query: { ...route.query, [key]: v } });
+
+const { data, error, reload } = useLive(() => {
+  const q = new URLSearchParams({ done_since: localDay(new Date(Date.now() - DONE_DAYS * 864e5)) });
+  if (who.value) q.set('assignee_id', String(who.value));
+  if (project.value) q.set('project_id', String(project.value));
+  return api<{ items: Task[] }>('GET', `/tasks?${q}`);
+}, () => [who.value, project.value]);
+
+const columns = computed(() => (Object.keys(STATUS) as TaskStatus[]).map((status) => ({ status, items: (data.value?.items ?? []).filter((t) => t.status === status) })));
+const dragging = ref<Task | null>(null);
+const over = ref<TaskStatus | null>(null);
+function start(e: DragEvent, t: Task) {
+  dragging.value = t;
+  e.dataTransfer!.effectAllowed = 'move';
+  e.dataTransfer!.setData('text/plain', t.title);
+}
+async function drop(status: TaskStatus) {
+  const t = dragging.value;
+  dragging.value = over.value = null;
+  if (!t || t.status === status) return;
+  const row = data.value?.items.find((x) => x.id === t.id);
+  if (row) { row.status = status; if (status === 'done') row.done_at = new Date().toISOString(); } // hiện ngay, lỗi thì tải lại
+  if (!(await write('PATCH', `/tasks/${t.id}`, { status }))) reload();
+}
+</script>
+<template>
+  <PageHead title="Task">
+    <div class="flex flex-wrap items-center gap-3">
+      <div class="flex gap-1" role="group" aria-label="Lọc theo người">
+        <button v-for="u in activeUsers()" :key="u.id" class="rounded-full p-1 ring-2 outline-hidden transition" :class="who === u.id ? 'ring-primary' : ['ring-transparent hover:bg-background-hover', who && 'opacity-50']" :aria-pressed="who === u.id" :aria-label="u.name" @click="setFilter('who', who === u.id ? undefined : u.id)"><Avatar :id="u.id" :name="u.name" size="md" /></button>
+      </div>
+      <select class="field w-52" aria-label="Lọc theo project" :value="project ?? ''" @change="setFilter('project', Number(($event.target as HTMLSelectElement).value) || undefined)"><option value="">Mọi project</option><option v-for="p in store.projects" :key="p.id" :value="p.id">{{ p.name }}</option></select>
+    </div>
+  </PageHead>
+  <p v-if="error" class="mb-4 text-red-700">{{ error }}</p>
+  <p v-if="!data && !error" class="text-muted">Đang tải…</p>
+  <div v-if="data" class="-mx-4 overflow-x-auto sm:-mx-6">
+    <div class="flex w-max min-w-full gap-4 px-4 pb-2 sm:px-6">
+      <section v-for="c in columns" :key="c.status" class="flex w-[248px] shrink-0 grow flex-col rounded-xl transition-colors lg:min-h-[calc(100dvh-8.5rem)]" :aria-label="STATUS[c.status]"
+        @dragover.prevent="over = c.status" @drop.prevent="drop(c.status)">
+        <header class="mb-3 flex h-8 items-center gap-2"><StatusIcon :status="c.status" /><h2 class="font-semibold">{{ STATUS[c.status] }}</h2><span class="text-muted tabular-nums">{{ c.items.length }}</span>
+          <span v-if="c.status === 'done'" class="ml-auto text-xs text-muted">{{ DONE_DAYS }} ngày qua</span>
+          <button v-else class="btn-icon ml-auto hover:bg-background-hover" :aria-label="`Thêm task vào ${STATUS[c.status]}`" @click="store.draft = { status: c.status, assignee_id: who, project_id: project }"><Plus class="size-4" /></button></header>
+        <div class="flex flex-col gap-3">
+          <div v-if="dragging && over === c.status && dragging.status !== c.status" class="h-24 rounded-xl border border-dashed border-foreground/40" />
+          <TaskCard v-for="t in c.items" :key="t.id" :task="t" draggable="true" class="cursor-grab" :class="dragging?.id === t.id && 'opacity-40'" @dragstart="start($event, t)" @dragend="dragging = over = null" />
+          <p v-if="!c.items.length && !dragging" class="empty">Không có task</p>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>

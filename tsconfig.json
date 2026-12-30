@@ -1,0 +1,3 @@
+{ "compilerOptions": { "target": "ES2024", "module": "NodeNext", "moduleResolution": "NodeNext", "strict": true, "noEmit": true, "skipLibCheck": true,
+  "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "noUnusedLocals": true, "types": ["node"], "lib": ["ES2024", "DOM", "DOM.Iterable"] },
+  "include": ["server", "test"] }
