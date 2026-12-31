@@ -50,8 +50,8 @@ async function drop(status: TaskStatus) {
   <PageHead title="Task">
     <div class="flex flex-wrap items-center gap-3">
       <button v-if="team || teamOf(store.me!.id).length" class="btn" :class="team ? 'border-focus bg-primary-light hover:bg-primary-light' : ''" :aria-pressed="!!team" @click="toggleTeam">{{ !team || team === store.me!.id ? 'Nhóm của tôi' : `Nhóm của ${store.users.find((u) => u.id === team)?.name ?? '?'}` }}</button>
-      <div v-if="!isSolo()" class="flex gap-1" role="group" aria-label="Lọc theo người">
-        <button v-for="u in people" :key="u.id" class="rounded-full p-1 ring-2 outline-hidden transition" :class="who === u.id ? 'ring-primary' : ['ring-transparent hover:bg-background-hover', who && 'opacity-50']" :aria-pressed="who === u.id" :aria-label="u.name" @click="setFilter('who', who === u.id ? undefined : u.id)"><Avatar :id="u.id" :name="u.name" size="md" /></button>
+      <div v-if="!isSolo()" class="flex flex-wrap gap-2" role="group" aria-label="Lọc theo người">
+        <button v-for="u in people" :key="u.id" class="inline-flex h-10 max-w-full items-center gap-2 rounded-full border pl-1.5 pr-3.5 outline-hidden transition-colors" :class="who === u.id ? 'border-focus bg-primary-light font-medium' : 'border-border-strong bg-surface hover:bg-button-hover'" :aria-pressed="who === u.id" :title="u.name" @click="setFilter('who', who === u.id ? undefined : u.id)"><Avatar :id="u.id" :name="u.name" size="md" /><span class="truncate">{{ u.name }}</span></button>
       </div>
       <select class="field w-52" aria-label="Lọc theo project" :value="project ?? ''" @change="setFilter('project', Number(($event.target as HTMLSelectElement).value) || undefined)"><option value="">Mọi project</option><option v-for="p in store.projects" :key="p.id" :value="p.id">{{ p.name }}</option></select>
     </div>
