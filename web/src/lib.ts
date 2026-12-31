@@ -94,8 +94,15 @@ export const projectColor = (id: number | null) => (id === null ? '#a1a1aa' : PR
 export const localDay = (d: Date | string = new Date()) => new Date(new Date(d).getTime() + 7 * 3600e3).toISOString().slice(0, 10);
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 864e5);
 export const dm = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 864e5).toISOString().slice(0, 10);
+export const mondayOf = (day: string) => addDays(day, -((new Date(day).getUTCDay() + 6) % 7));
 export const daysDoing = (t: Task) => (t.started_at ? daysBetween(localDay(t.started_at), localDay()) : 0);
 export const doingText = (t: Task) => (daysDoing(t) ? `${daysDoing(t)} ngày` : 'Bắt đầu hôm nay');
+export function doneText(t: Task) {
+  const day = localDay(t.done_at!);
+  const n = daysBetween(day, localDay());
+  return n === 0 ? 'Hôm nay' : n === 1 ? 'Hôm qua' : dm(day);
+}
 export function dueText(day: string) {
   const n = daysBetween(localDay(), day);
   if (n < 0) return `Quá hạn ${-n} ngày`;

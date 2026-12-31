@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChartColumn, FolderKanban, LogOut, Plus, Settings, SquareKanban, Users } from '@lucide/vue';
+import { ChartColumn, CircleCheck, FolderKanban, House, LogOut, Plus, Settings, SquareKanban } from '@lucide/vue';
 import { onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import Avatar from './components/Avatar.vue';
@@ -8,9 +8,10 @@ import { api, loadShared, store, toast, type User } from './lib.ts';
 import Login from './views/Login.vue';
 
 const NAV = [
-  { to: '/', label: 'Ai đang làm gì', short: 'Hôm nay', icon: Users },
+  { to: '/', label: 'Tổng quan', short: 'Tổng quan', icon: House },
   { to: '/tasks', label: 'Task', short: 'Task', icon: SquareKanban },
   { to: '/projects', label: 'Project', short: 'Project', icon: FolderKanban },
+  { to: '/done', label: 'Hoàn thành', short: 'Xong', icon: CircleCheck },
   { to: '/dashboard', label: 'Dashboard', short: 'Báo cáo', icon: ChartColumn },
   { to: '/settings', label: 'Cài đặt', short: 'Cài đặt', icon: Settings },
 ];

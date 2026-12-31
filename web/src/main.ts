@@ -6,7 +6,8 @@ import './style.css';
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', component: () => import('./views/Now.vue') },
+    { path: '/', component: () => import('./views/Overview.vue') },
+    { path: '/done', component: () => import('./views/Done.vue') },
     { path: '/projects', component: () => import('./views/Projects.vue') },
     { path: '/projects/:id(\\d+)', component: () => import('./views/ProjectDetail.vue') },
     { path: '/tasks', component: () => import('./views/Board.vue') },
