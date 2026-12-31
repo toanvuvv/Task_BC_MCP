@@ -87,7 +87,7 @@ test('HTTP: đăng nhập, phân quyền, khoá người dùng, cài đặt lầ
   assert.equal((await app.inject({ method: 'POST', url: '/api/users', cookies: an.cookies, payload: newUser })).statusCode, 200);
   const { id: taskId } = (await app.inject({ method: 'POST', url: '/api/tasks', cookies: binh.cookies, payload: { title: 'T' } })).json();
   const del = async (who: typeof an, path = `/api/tasks/${taskId}`) => (await app.inject({ method: 'DELETE', url: path, cookies: who.cookies })).statusCode;
-  assert.deepEqual([await del(binh), await del(binh, '/api/features/1'), await del(binh, '/api/projects/1')], [403, 403, 403]);
+  assert.deepEqual([await del(binh, '/api/features/1'), await del(binh, '/api/projects/1')], [404, 404]);
   assert.equal((await app.inject({ method: 'PATCH', url: `/api/tasks/${taskId}`, cookies: binh.cookies, payload: { status: 'doing' } })).statusCode, 200);
   assert.equal(await del(an), 200);
   assert.equal((await app.inject({ method: 'PATCH', url: '/api/users/2', cookies: binh.cookies, payload: { role: 'admin' } })).statusCode, 403);
@@ -136,7 +136,7 @@ test('MCP: bắt tay, liệt kê tool, ghi thay chủ khoá, lỗi đọc đư�
   assert.equal(JSON.parse((await call('list_tasks', { assignee: 'binh' })).text).total, 1);
   assert.equal(JSON.parse((await call('get_stats', {})).text).totals.done, 1);
   const bad = await call('create_task', { title: 'X', assignee: 'khong co' });
-  assert.ok(bad.error && bad.text.includes('Trần An (an)'));
+  assert.ok(bad.error && bad.text.includes('Lê Đức Bình (binh)') && !bad.text.includes('Trần An'), 'không lộ tên người ngoài phạm vi');
   assert.ok((await call('create_task', { title: 'X', la: 1 })).error, 'trường lạ bị từ chối');
   await app.close();
 });

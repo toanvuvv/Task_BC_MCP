@@ -54,7 +54,7 @@ test('nhận việc chưa có người và giao việc', async () => {
   const free = () => service.createTask(as('mai'), { title: 'A' }).id;
   assert.equal(service.updateTask(as('mai'), free(), { assignee_id: id.mai, status: 'doing' }).assignee_id, id.mai);
   assert.equal(service.createTask(as('mai'), { title: 'B', assignee_id: id.mai, deadline: '2027-01-05' }).assignee_id, id.mai);
-  assert.equal(service.updateTask(as('mai'), free(), { assignee_id: id.tu }).assignee_id, id.tu, 'người không có quản lý thì giao như cũ');
+  assert.throws(() => service.updateTask(as('mai'), free(), { assignee_id: id.tu }), denied, 'không giao cho người ngoài nhóm');
   assert.throws(() => service.updateTask(as('tu'), free(), { assignee_id: id.mai }), denied);
   assert.throws(() => service.createTask(as('hoa'), { title: 'C', assignee_id: id.nam }), denied);
 });
@@ -81,14 +81,15 @@ test('người không có quản lý làm như cũ; quản lý tự duyệt; qu�
   assert.equal(service.updateTask(as('nam'), t.id, { status: 'done' }).status, 'done');
 });
 
-test('xoá task: quản trị viên và quản lý của người làm', async () => {
+test('xoá task: người làm, quản lý của họ và quản trị viên', async () => {
   const { service, id, as } = await setup();
   const mk = (assignee_id: number | null) => service.createTask(as('sep'), { title: 'A', assignee_id }).id;
   const t = mk(id.nam);
-  for (const who of ['nam', 'tu', 'hoa'] as const) assert.throws(() => service.deleteTask(as(who), t), denied);
-  service.deleteTask(as('lan'), t);
-  assert.throws(() => service.deleteTask(as('lan'), mk(null)), denied);
-  service.deleteTask(as('sep'), mk(null));
+  for (const who of ['tu', 'hoa', 'mai'] as const) assert.throws(() => service.as(as(who)).deleteTask(t), code('not_found'));
+  service.as(as('nam')).deleteTask(t);
+  service.as(as('lan')).deleteTask(mk(id.nam));
+  assert.throws(() => service.as(as('lan')).deleteTask(mk(null)), code('not_found'));
+  service.as(as('sep')).deleteTask(mk(null));
 });
 
 test('chọn nhóm: một cấp, chỉ quản trị viên, lọc task và thống kê theo nhóm', async () => {

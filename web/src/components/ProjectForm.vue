@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
-import { activeUsers, PROJECT_STATUS, store, write, type Project } from '../lib.ts';
+import { activeUsers, isAdmin, isSolo, PROJECT_STATUS, store, write, type Project } from '../lib.ts';
 import Modal from './Modal.vue';
 const props = defineProps<{ project?: Project }>();
 const emit = defineEmits<{ close: []; saved: [Project] }>();
@@ -21,7 +21,7 @@ async function save() {
       <div><label class="label" for="p-name">Tên project</label><input id="p-name" v-model="f.name" class="field" required maxlength="200" autofocus /></div>
       <div><label class="label" for="p-desc">Mô tả</label><textarea id="p-desc" v-model="f.description" class="field" rows="3" /></div>
       <div class="grid gap-4 sm:grid-cols-2">
-        <div><label class="label" for="p-owner">Phụ trách</label><select id="p-owner" v-model="f.owner_id" class="field"><option :value="null">Chưa có</option><option v-for="u in activeUsers()" :key="u.id" :value="u.id">{{ u.name }}</option></select></div>
+        <div v-if="!isSolo()"><label class="label" for="p-owner">Phụ trách</label><select id="p-owner" v-model="f.owner_id" class="field"><option v-if="isAdmin()" :value="null">Chưa có</option><option v-for="u in activeUsers()" :key="u.id" :value="u.id">{{ u.name }}</option></select></div>
         <div><label class="label" for="p-due">Hạn</label><input id="p-due" v-model="f.deadline" type="date" class="field" /></div>
       </div>
       <div v-if="p"><label class="label" for="p-status">Trạng thái</label><select id="p-status" v-model="f.status" class="field"><option v-for="(l, s) in PROJECT_STATUS" :key="s" :value="s">{{ l }}</option></select></div>

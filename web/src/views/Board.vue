@@ -6,7 +6,7 @@ import Avatar from '../components/Avatar.vue';
 import PageHead from '../components/PageHead.vue';
 import StatusIcon from '../components/StatusIcon.vue';
 import TaskCard from '../components/TaskCard.vue';
-import { activeUsers, api, denied, localDay, STATUS, store, teamOf, toast, useLive, write, type Task, type TaskStatus } from '../lib.ts';
+import { activeUsers, api, denied, isSolo, localDay, STATUS, store, teamOf, toast, useLive, write, type Task, type TaskStatus } from '../lib.ts';
 
 const DONE_DAYS = 14;
 const route = useRoute();
@@ -50,7 +50,7 @@ async function drop(status: TaskStatus) {
   <PageHead title="Task">
     <div class="flex flex-wrap items-center gap-3">
       <button v-if="team || teamOf(store.me!.id).length" class="btn" :class="team ? 'border-focus bg-primary-light hover:bg-primary-light' : ''" :aria-pressed="!!team" @click="toggleTeam">{{ !team || team === store.me!.id ? 'Nhóm của tôi' : `Nhóm của ${store.users.find((u) => u.id === team)?.name ?? '?'}` }}</button>
-      <div class="flex gap-1" role="group" aria-label="Lọc theo người">
+      <div v-if="!isSolo()" class="flex gap-1" role="group" aria-label="Lọc theo người">
         <button v-for="u in people" :key="u.id" class="rounded-full p-1 ring-2 outline-hidden transition" :class="who === u.id ? 'ring-primary' : ['ring-transparent hover:bg-background-hover', who && 'opacity-50']" :aria-pressed="who === u.id" :aria-label="u.name" @click="setFilter('who', who === u.id ? undefined : u.id)"><Avatar :id="u.id" :name="u.name" size="md" /></button>
       </div>
       <select class="field w-52" aria-label="Lọc theo project" :value="project ?? ''" @change="setFilter('project', Number(($event.target as HTMLSelectElement).value) || undefined)"><option value="">Mọi project</option><option v-for="p in store.projects" :key="p.id" :value="p.id">{{ p.name }}</option></select>
@@ -67,7 +67,7 @@ async function drop(status: TaskStatus) {
           <button v-else class="btn-icon ml-auto hover:bg-background-hover" :aria-label="`Thêm task vào ${STATUS[c.status]}`" @click="store.draft = { status: c.status, assignee_id: who, project_id: project }"><Plus class="size-4" /></button></header>
         <div class="flex flex-col gap-3">
           <div v-if="dragging && over === c.status && dragging.status !== c.status" class="h-24 rounded-xl border border-dashed border-foreground/40" />
-          <TaskCard v-for="t in c.items" :key="t.id" :task="t" draggable="true" class="cursor-grab" :class="dragging?.id === t.id && 'opacity-40'" @dragstart="start($event, t)" @dragend="dragging = over = null" />
+          <TaskCard v-for="t in c.items" :key="t.id" :task="t" :hide-assignee="isSolo()" draggable="true" class="cursor-grab" :class="dragging?.id === t.id && 'opacity-40'" @dragstart="start($event, t)" @dragend="dragging = over = null" />
           <p v-if="!c.items.length && !dragging" class="empty">Không có task</p>
         </div>
       </section>

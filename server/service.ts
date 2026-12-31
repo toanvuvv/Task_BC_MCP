@@ -1,6 +1,6 @@
 // Toàn bộ luật nghiệp vụ. REST (web) và MCP (AI) đều gọi vào đây, không nơi nào tự viết SQL ghi riêng.
 import { tx, type Db } from './db.ts';
-import { canDeleteTask, taskChangeError } from './permissions.ts';
+import { inScope, taskChangeError } from './permissions.ts';
 
 export const TASK_STATUSES = ['todo', 'doing', 'review', 'done'] as const;
 export const PRIORITIES = ['low', 'normal', 'high'] as const;
@@ -40,6 +40,8 @@ export interface ProjectInput { name?: string; description?: string; status?: Pr
 export interface TaskFilter {
   project_id?: number; feature_id?: number; assignee_id?: number; manager_id?: number; status?: TaskStatus[]; overdue?: boolean; blocked?: boolean;
   search?: string; done_since?: string; limit?: number; offset?: number;
+  /** Chỉ lấy task người này được xem. */
+  viewer?: User;
 }
 
 export class AppError extends Error {
@@ -69,6 +71,12 @@ const TASK_SELECT = `
 const PROGRESS = `count(t.id) total, coalesce(sum(t.status = 'done'),0) done,
   coalesce(sum(t.status <> 'done' AND t.deadline < :today),0) overdue,
   coalesce(sum(t.status <> 'done' AND t.blocked_reason IS NOT NULL),0) blocked`;
+
+// Điều kiện SQL cho phạm vi của người xem, cùng luật với inScope. Task chưa giao thì thuộc về người tạo.
+const mine = (v: User) => `(SELECT ${Number(v.id)} UNION SELECT member_id FROM manager_members WHERE manager_id = ${Number(v.id)})`;
+const seesTask = (v?: User) => (!v || v.role === 'admin' ? '1' : `(t.assignee_id IN ${mine(v)} OR (t.assignee_id IS NULL AND t.created_by IN ${mine(v)}))`);
+// Project: mình (hoặc nhóm mình) phụ trách, hoặc có task mình được xem.
+const seesProject = (v?: User) => (!v || v.role === 'admin' ? '1' : `(p.owner_id IN ${mine(v)} OR t.id IS NOT NULL)`);
 
 export function createService(db: Db, now: () => Date = () => new Date()) {
   const today = () => localDay(now());
@@ -117,17 +125,18 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
   }
 
   // ---------- project ----------
-  function listProjects(): Project[] {
+  /** Có viewer thì chỉ gồm project người đó được xem, và tiến độ chỉ đếm task họ được xem. */
+  function listProjects(viewer?: User): Project[] {
     return db.prepare(`SELECT p.*, u.name owner_name, ${PROGRESS},
         (SELECT count(*) FROM features f WHERE f.project_id = p.id) feature_count
-      FROM projects p LEFT JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON t.project_id = p.id
-      GROUP BY p.id ORDER BY p.status = 'done', p.status = 'paused', p.id DESC`).all({ today: today() }) as unknown as Project[];
+      FROM projects p LEFT JOIN users u ON u.id = p.owner_id LEFT JOIN tasks t ON t.project_id = p.id AND ${seesTask(viewer)}
+      WHERE ${seesProject(viewer)} GROUP BY p.id ORDER BY p.status = 'done', p.status = 'paused', p.id DESC`).all({ today: today() }) as unknown as Project[];
   }
-  function getProject(id: number): Project & { features: Feature[] } {
-    const project = listProjects().find((p) => p.id === id);
+  function getProject(id: number, viewer?: User): Project & { features: Feature[] } {
+    const project = listProjects(viewer).find((p) => p.id === id);
     if (!project) throw notFound('project', id);
     const rows = db.prepare(`SELECT f.*, ${PROGRESS}, coalesce(sum(t.status IN ('doing','review')),0) moving
-      FROM features f LEFT JOIN tasks t ON t.feature_id = f.id WHERE f.project_id = :id GROUP BY f.id ORDER BY f.id`)
+      FROM features f LEFT JOIN tasks t ON t.feature_id = f.id AND ${seesTask(viewer)} WHERE f.project_id = :id GROUP BY f.id ORDER BY f.id`)
       .all({ today: today(), id }) as unknown as (Omit<Feature, 'status'> & { moving: number })[];
     // Trạng thái feature suy từ task, không nhập tay: hai nguồn cùng nói về tiến độ thì sớm muộn cũng lệch.
     const features = rows.map(({ moving, ...f }): Feature => ({
@@ -215,6 +224,7 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
     const where: string[] = [];
     const args: (string | number)[] = [];
     const add = (sql: string, ...a: (string | number)[]) => { where.push(sql); args.push(...a); };
+    if (f.viewer) add(seesTask(f.viewer));
     if (f.project_id !== undefined) add('t.project_id = ?', f.project_id);
     if (f.feature_id !== undefined) add('t.feature_id = ?', f.feature_id);
     if (f.assignee_id !== undefined) add('t.assignee_id = ?', f.assignee_id);
@@ -306,7 +316,6 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
   }
   function deleteTask(actor: Actor, id: number) {
     const cur = taskRow(id);
-    if (!canDeleteTask(actor.user, managersOf, cur)) throw new AppError(403, 'forbidden', 'Chỉ quản trị viên hoặc quản lý của người làm xoá được task');
     tx(db, () => {
       db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
       log(actor, 'task', id, cur.title, 'delete');
@@ -347,12 +356,12 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
   }
 
   // ---------- thống kê: dashboard và tool get_stats dùng chung hàm này ----------
-  function getStats({ weeks = 8, project_id, manager_id }: { weeks?: number; project_id?: number; manager_id?: number } = {}) {
-    if (project_id !== undefined) getProject(project_id);
+  function getStats({ weeks = 8, project_id, manager_id, viewer }: { weeks?: number; project_id?: number; manager_id?: number; viewer?: User } = {}) {
+    if (project_id !== undefined) getProject(project_id, viewer);
     const day = today();
     const thisMonday = mondayOf(day);
     const from = addDays(thisMonday, -7 * (weeks - 1));
-    const all = listTasks({ project_id, manager_id, limit: 1e6 }).items;
+    const all = listTasks({ project_id, manager_id, viewer, limit: 1e6 }).items;
     const open = all.filter((t) => t.status !== 'done');
     const doneDay = (t: Task) => localDay(new Date(t.done_at!));
     const done = all.filter((t) => t.status === 'done' && doneDay(t) >= from);
@@ -375,7 +384,7 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
         overdue: mine.filter((t) => t.overdue).length, blocked: mine.filter((t) => t.blocked_reason).length,
       };
     };
-    const people = listUsers().filter((u) => manager_id === undefined || u.manager_ids.includes(manager_id)).map((u) => ({ active: u.active, ...person(u.id, u.name) }))
+    const people = listUsers().filter((u) => !viewer || inScope(viewer, managersOf, u.id)).filter((u) => manager_id === undefined || u.manager_ids.includes(manager_id)).map((u) => ({ active: u.active, ...person(u.id, u.name) }))
       .filter((p) => p.active || p.done || p.todo || p.doing || p.review).map(({ active: _, ...p }) => p);
     const nobody = person(null, 'Chưa giao');
     if (nobody.done || nobody.todo || nobody.doing || nobody.review) people.push(nobody);
@@ -389,7 +398,7 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
         median_days_to_finish: median === null ? null : Math.round(median * 10) / 10,
       },
       by_week, by_person: people,
-      by_project: listProjects().filter((p) => (project_id === undefined ? p.status !== 'done' : p.id === project_id))
+      by_project: listProjects(viewer).filter((p) => (project_id === undefined ? p.status !== 'done' : p.id === project_id))
         .map((p) => {
           // Đếm từ danh sách đã lọc, để khi xem theo nhóm thì tiến độ chỉ tính task của nhóm.
           const tasks = all.filter((t) => t.project_id === p.id);
@@ -405,12 +414,87 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
     };
   }
 
+  /**
+   * Cửa duy nhất cho REST và MCP: mọi lệnh đọc, ghi bị giới hạn trong phạm vi của actor.
+   * Thứ ngoài phạm vi trả về not_found như không tồn tại, để không lộ là có.
+   */
+  function as(actor: Actor) {
+    const viewer = actor.user;
+    const owns = (userId: number | null | undefined) => viewer.role === 'admin' || (userId != null && inScope(viewer, managersOf, userId));
+    const seeTask = (id: number) => {
+      if (!db.prepare(`SELECT 1 FROM tasks t WHERE t.id = ? AND ${seesTask(viewer)}`).get(id)) throw notFound('task', id);
+    };
+    const seeFeature = (id: number) => {
+      const f = rawFeature(id);
+      if (!listProjects(viewer).some((p) => p.id === f.project_id)) throw notFound('feature', id);
+      return f;
+    };
+    const editProject = (id: number) => {
+      if (!owns(getProject(id, viewer).owner_id)) throw new AppError(403, 'forbidden', 'Chỉ người phụ trách project, quản lý của họ hoặc quản trị viên sửa, xoá được project và feature');
+    };
+    const checkOwner = (id: number | null | undefined) => {
+      if (id !== undefined && !owns(id)) throw new AppError(403, 'forbidden', 'Người phụ trách phải là bạn hoặc người trong nhóm bạn quản lý');
+    };
+    /** Không cho gắn task vào project, feature mà người gọi không thấy. */
+    const checkPlace = (t: TaskInput) => {
+      if (t.feature_id != null) seeFeature(t.feature_id);
+      if (t.project_id != null) getProject(t.project_id, viewer);
+    };
+    return {
+      /** Người trong phạm vi, kèm quản lý của họ để biết ai duyệt. */
+      listUsers() {
+        const users = listUsers();
+        const scope = users.filter((u) => owns(u.id));
+        const ids = new Set(scope.flatMap((u) => [u.id, ...u.manager_ids]));
+        return users.filter((u) => ids.has(u.id));
+      },
+      setTeam: (managerId: number, memberIds: number[]) => setTeam(actor, managerId, memberIds),
+      listProjects: () => listProjects(viewer),
+      getProject: (id: number) => getProject(id, viewer),
+      createProject(input: ProjectInput & { name: string }) { checkOwner(input.owner_id); return getProject(createProject(actor, input).id, viewer); },
+      updateProject(id: number, input: ProjectInput) { editProject(id); checkOwner(input.owner_id); updateProject(actor, id, input); return getProject(id, viewer); },
+      deleteProject(id: number) { editProject(id); deleteProject(actor, id); },
+      createFeature(input: { project_id: number; name: string; spec?: string }) { editProject(input.project_id); return createFeature(actor, input); },
+      updateFeature(id: number, input: { name?: string; spec?: string }) {
+        const { project_id } = seeFeature(id);
+        editProject(project_id);
+        updateFeature(actor, id, input);
+        return getProject(project_id, viewer).features.find((f) => f.id === id)!;
+      },
+      deleteFeature(id: number) { editProject(seeFeature(id).project_id); deleteFeature(actor, id); },
+      listTasks: (f: Omit<TaskFilter, 'viewer'> = {}) => listTasks({ ...f, viewer }),
+      getTask(id: number) { seeTask(id); return getTask(id); },
+      createTask(input: TaskInput & { title: string }) {
+        checkPlace(input);
+        // Thành viên không quản lý ai thì chỉ có việc của mình: không nói giao cho ai là của chính họ.
+        const solo = viewer.role !== 'admin' && !db.prepare('SELECT 1 FROM manager_members WHERE manager_id = ?').get(viewer.id);
+        return createTask(actor, solo && input.assignee_id === undefined ? { ...input, assignee_id: viewer.id } : input);
+      },
+      updateTask(id: number, input: TaskInput) {
+        seeTask(id);
+        checkPlace(input);
+        if (input.assignee_id === null && taskRow(id).assignee_id !== null) {
+          // Task chưa giao thuộc về người tạo; bỏ người làm ở task người khác tạo thì chính mình cũng mất dấu nó.
+          const { created_by } = db.prepare('SELECT created_by FROM tasks WHERE id = ?').get(id) as { created_by: number };
+          if (!owns(created_by)) throw new AppError(403, 'forbidden', 'Task này do người ngoài nhóm tạo, hãy chuyển thẳng cho người khác thay vì bỏ trống người làm');
+        }
+        return updateTask(actor, id, input);
+      },
+      /** Thấy được task nghĩa là nó trong phạm vi của mình, nên xoá được. */
+      deleteTask(id: number) { seeTask(id); deleteTask(actor, id); },
+      addNote(id: number, text: string) { seeTask(id); return addNote(actor, id, text); },
+      getStats: (o: { weeks?: number; project_id?: number; manager_id?: number } = {}) => getStats({ ...o, viewer }),
+    };
+  }
+
   return {
-    listUsers, setTeam, listProjects, getProject, createProject, updateProject, deleteProject, createFeature, updateFeature, deleteFeature,
+    as, listUsers, setTeam, listProjects, getProject, createProject, updateProject, deleteProject, createFeature, updateFeature, deleteFeature,
     listTasks, getTask, createTask, updateTask, deleteTask, addNote, listEvents, getStats,
   };
 }
 export type Service = ReturnType<typeof createService>;
+/** Service đã gắn người gọi; REST và MCP chỉ dùng cái này. */
+export type ScopedService = ReturnType<Service['as']>;
 export type Stats = ReturnType<Service['getStats']>;
 export type TaskDetail = ReturnType<Service['getTask']>;
 export type AppEvent = ReturnType<Service['listEvents']>[number];

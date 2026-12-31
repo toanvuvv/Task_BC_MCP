@@ -2,7 +2,7 @@
 import { Bot, CircleAlert, Trash2, X } from '@lucide/vue';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ago, api, canDelete, denied, dm, managersOf, PRIORITY, projectColor, STATUS, store, toast, write, type AppEvent, type ProjectDetail, type Task, type TaskDetail, type TaskInput, type TaskStatus } from '../lib.ts';
+import { ago, api, denied, dm, isSolo, managersOf, PRIORITY, projectColor, scopeUsers, STATUS, store, toast, write, type AppEvent, type ProjectDetail, type Task, type TaskDetail, type TaskInput, type TaskStatus } from '../lib.ts';
 import Avatar from './Avatar.vue';
 import Modal from './Modal.vue';
 import StatusIcon from './StatusIcon.vue';
@@ -38,7 +38,7 @@ watch([taskId, () => store.draft], async ([id, draft]) => {
       if (taskId.value !== id) return;
       task.value = t; fill(t);
     } catch (e) { error.value = (e as Error).message; }
-  } else if (draft) { task.value = undefined; fill(draft); if (denied(null, form)) form.assignee_id = null; }
+  } else if (draft) { task.value = undefined; fill(isSolo() ? { ...draft, assignee_id: store.me!.id } : draft); if (denied(null, form)) form.assignee_id = null; }
 }, { immediate: true });
 watch(() => form.project_id, async (id) => {
   features.value = [];
@@ -114,7 +114,7 @@ function eventText(e: AppEvent) {
   return `sửa ${Object.keys(c).map((k) => FIELD[k] ?? k).join(', ')}`;
 }
 const history = computed(() => (task.value?.history ?? []).filter((e) => e.action !== 'note'));
-const people = computed(() => store.users.filter((u) => u.active || u.id === form.assignee_id));
+const people = computed(() => scopeUsers().filter((u) => u.active || u.id === form.assignee_id));
 const projects = computed(() => store.projects.filter((p) => p.status !== 'done' || p.id === form.project_id));
 </script>
 
@@ -126,8 +126,8 @@ const projects = computed(() => store.projects.filter((p) => p.status !== 'done'
         <header class="flex h-16 shrink-0 items-center gap-2 border-b border-border px-5 sm:px-6">
           <span class="font-semibold">{{ isNew ? 'Task mới' : `Task #${taskId}` }}</span>
           <span v-if="saving && !isNew" class="text-xs text-muted">Đang lưu…</span>
-          <button v-if="task && canDelete(task)" class="btn-icon ml-auto hover:text-rose-700" aria-label="Xoá task" title="Xoá task" @click="confirming = true"><Trash2 class="size-4" /></button>
-          <button class="btn-icon" :class="!(task && canDelete(task)) && 'ml-auto'" aria-label="Đóng" @click="close"><X class="size-4" /></button>
+          <button v-if="task" class="btn-icon ml-auto hover:text-rose-700" aria-label="Xoá task" title="Xoá task" @click="confirming = true"><Trash2 class="size-4" /></button>
+          <button class="btn-icon" :class="!task && 'ml-auto'" aria-label="Đóng" @click="close"><X class="size-4" /></button>
         </header>
 
         <p v-if="error" class="p-6 text-red-700">{{ error }}</p>
@@ -144,7 +144,7 @@ const projects = computed(() => store.projects.filter((p) => p.status !== 'done'
               <p v-if="approvers" class="mt-2 text-xs text-muted">Làm xong thì chuyển sang Review, {{ approvers }} duyệt.</p>
             </fieldset>
 
-            <fieldset><legend class="label">Người làm</legend>
+            <fieldset v-if="!isSolo() || form.assignee_id !== store.me!.id"><legend class="label">Người làm</legend>
               <div class="flex flex-wrap gap-2">
                 <button v-for="u in people" :key="u.id" type="button" :aria-pressed="form.assignee_id === u.id" :disabled="!!why({ assignee_id: nextAssignee(u.id) })" :title="why({ assignee_id: nextAssignee(u.id) }) || undefined" class="btn h-9 max-w-full gap-1.5 rounded-lg pr-3 pl-1.5 font-normal" :class="form.assignee_id === u.id && 'border-focus bg-primary-light font-medium hover:bg-primary-light'"
                   @click="form.assignee_id = nextAssignee(u.id); save({ assignee_id: form.assignee_id })"><Avatar :id="u.id" :name="u.name" /><span class="truncate">{{ u.name }}</span></button>

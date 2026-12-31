@@ -5,7 +5,7 @@ import Avatar from '../components/Avatar.vue';
 import PageHead from '../components/PageHead.vue';
 import Progress from '../components/Progress.vue';
 import ProjectTag from '../components/ProjectTag.vue';
-import { api, dm, dueText, percent, projectColor, store, teamOf, useLive, type Stats } from '../lib.ts';
+import { api, dm, dueText, isSolo, percent, projectColor, store, teamOf, useLive, type Stats } from '../lib.ts';
 
 const weeks = ref(8);
 const project = ref<number | ''>('');
@@ -25,7 +25,7 @@ const tiles = computed(() => {
     { label: `Xong trong ${data.value!.weeks} tuần`, value: t.done, note: `Tuần này ${t.done_this_week}${diff === null ? '' : diff === 0 ? ', bằng tuần trước' : `, ${diff > 0 ? 'hơn' : 'kém'} tuần trước ${Math.abs(diff)}`}` },
     { label: 'Đang mở', value: t.open, note: `${t.doing} đang làm, ${t.review} review, ${t.todo} chờ` },
     { label: 'Quá hạn', value: t.overdue, note: t.overdue ? 'Cần xử lý trước' : 'Không có task trễ', tone: t.overdue ? 'text-amber-700' : '' },
-    { label: 'Bị kẹt', value: t.blocked, note: t.blocked ? 'Đang chờ gỡ' : 'Không ai bị kẹt', tone: t.blocked ? 'text-red-700' : '' },
+    { label: 'Bị kẹt', value: t.blocked, note: t.blocked ? 'Đang chờ gỡ' : 'Không có task kẹt', tone: t.blocked ? 'text-red-700' : '' },
   ];
 });
 </script>
@@ -73,7 +73,7 @@ const tiles = computed(() => {
     </div>
 
     <div class="grid grid-cols-1 items-start gap-3 xl:grid-cols-5">
-      <section class="card p-5 xl:col-span-3">
+      <section v-if="!isSolo()" class="card p-5 xl:col-span-3">
         <div class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2"><h2 class="mr-auto text-base font-semibold">Theo từng người</h2>
           <span v-for="l in LOAD" :key="l.key" class="flex items-center gap-1.5 text-xs text-muted"><span class="size-2 rounded-full" :style="{ background: l.color }" />{{ l.label }}</span></div>
         <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-5 text-xs text-muted sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)]"><span class="max-sm:hidden" /><span>Xong trong {{ data.weeks }} tuần</span><span>Đang giữ</span></div>
@@ -86,10 +86,10 @@ const tiles = computed(() => {
         </ul>
       </section>
 
-      <section class="card p-3 xl:col-span-2">
+      <section class="card p-3" :class="isSolo() ? 'xl:col-span-5' : 'xl:col-span-2'">
         <h2 class="px-2 pt-2 pb-2 text-base font-semibold">Cần chú ý</h2>
         <RouterLink v-for="t in data.attention" :key="t.id" :to="{ query: { task: t.id } }" class="block rounded-xl px-2 py-2.5 outline-hidden transition-colors hover:bg-item-hover focus-visible:bg-item-hover">
-          <span class="flex items-start gap-2.5"><span class="min-w-0 flex-1"><span class="line-clamp-2 font-medium wrap-anywhere">{{ t.title }}</span><ProjectTag class="mt-1" :id="t.project_id" :name="t.project_name" /></span><Avatar :id="t.assignee_id" :name="t.assignee_name" /></span>
+          <span class="flex items-start gap-2.5"><span class="min-w-0 flex-1"><span class="line-clamp-2 font-medium wrap-anywhere">{{ t.title }}</span><ProjectTag class="mt-1" :id="t.project_id" :name="t.project_name" /></span><Avatar v-if="!isSolo()" :id="t.assignee_id" :name="t.assignee_name" /></span>
           <span v-if="t.overdue" class="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-amber-700"><Clock class="size-3.5" />{{ dueText(t.deadline!) }}</span>
           <span v-if="t.blocked_reason" class="mt-1.5 flex gap-1.5 text-xs text-red-700"><CircleAlert class="mt-px size-3.5 shrink-0" /><span class="wrap-anywhere">Kẹt: {{ t.blocked_reason }}</span></span>
         </RouterLink>

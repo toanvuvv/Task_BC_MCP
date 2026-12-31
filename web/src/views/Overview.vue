@@ -6,7 +6,7 @@ import PageHead from '../components/PageHead.vue';
 import Progress from '../components/Progress.vue';
 import ProjectTag from '../components/ProjectTag.vue';
 import StatusIcon from '../components/StatusIcon.vue';
-import { addDays, api, doneText, doingText, dueText, localDay, mondayOf, percent, projectColor, STATUS, store, useLive, type Stats, type Task, type TaskStatus } from '../lib.ts';
+import { addDays, api, doneText, doingText, dueText, isSolo, localDay, mondayOf, percent, projectColor, scopeUsers, STATUS, store, useLive, type Stats, type Task, type TaskStatus } from '../lib.ts';
 
 const MAX_TASKS = 5; // mỗi khối project của một người
 const MAX_DONE = 6;
@@ -33,7 +33,7 @@ function blocksOf(userId: number | null) {
 const rows = computed(() => {
   const monday = mondayOf(localDay());
   // Người đã khoá mà còn giữ task dở vẫn hiện, để việc của họ không bị khuất.
-  const people = store.users.map((u) => ({ id: u.id as number | null, name: u.name, active: u.active, blocks: blocksOf(u.id), doneThisWeek: done.value.filter((t) => t.assignee_id === u.id && localDay(t.done_at!) >= monday).length }))
+  const people = scopeUsers().map((u) => ({ id: u.id as number | null, name: u.name, active: u.active, blocks: blocksOf(u.id), doneThisWeek: done.value.filter((t) => t.assignee_id === u.id && localDay(t.done_at!) >= monday).length }))
     .filter((r) => r.active || r.blocks.length);
   const nobody = blocksOf(null);
   return nobody.length ? [...people, { id: null, name: 'Chưa giao', active: true, blocks: nobody, doneThisWeek: 0 }] : people;
@@ -45,10 +45,10 @@ const tiles = computed(() => {
   const idle = rows.value.filter((r) => r.id && r.active && !r.blocks.some((b) => b.tasks[0].status === 'doing')).length;
   return [
     { label: 'Xong tuần này', value: t.done_this_week, note: `Tuần trước xong ${t.done_last_week ?? 0}` },
-    { label: 'Đang làm', value: t.doing, note: idle ? `${idle} người chưa làm task nào` : 'Ai cũng đang có việc' },
+    { label: 'Đang làm', value: t.doing, note: isSolo() ? (idle ? 'Chưa làm task nào' : 'Đang có việc') : idle ? `${idle} người chưa làm task nào` : 'Ai cũng đang có việc' },
     { label: 'Chờ review', value: t.review, note: t.review ? 'Cần người xem' : 'Không có task chờ' },
     { label: 'Quá hạn', value: t.overdue, note: t.overdue ? 'Cần xử lý trước' : 'Không có task trễ', tone: t.overdue ? 'text-amber-700' : '' },
-    { label: 'Bị kẹt', value: t.blocked, note: t.blocked ? 'Đang chờ gỡ' : 'Không ai bị kẹt', tone: t.blocked ? 'text-red-700' : '' },
+    { label: 'Bị kẹt', value: t.blocked, note: t.blocked ? 'Đang chờ gỡ' : 'Không có task kẹt', tone: t.blocked ? 'text-red-700' : '' },
   ];
 });
 const boardLink = (who: number | null, project: number | null) => ({ path: '/tasks', query: { who: who ?? undefined, project: project ?? undefined } });
@@ -64,9 +64,9 @@ const boardLink = (who: number | null, project: number | null) => ({ path: '/tas
 
     <div class="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
       <section class="card px-4 pt-5 sm:px-5">
-        <h2 class="mb-4 text-base font-semibold">Ai đang làm gì</h2>
-        <section v-for="r in rows" :key="r.id ?? 0" :aria-label="r.name" class="grid grid-cols-1 gap-x-5 gap-y-3 border-t border-border-strong py-4 md:grid-cols-[200px_minmax(0,1fr)]">
-          <header class="flex items-start gap-2.5">
+        <h2 class="mb-4 text-base font-semibold">{{ isSolo() ? 'Việc của tôi' : 'Ai đang làm gì' }}</h2>
+        <section v-for="r in rows" :key="r.id ?? 0" :aria-label="r.name" class="grid grid-cols-1 gap-x-5 gap-y-3 border-t border-border-strong py-4" :class="(!isSolo() || !r.id) && 'md:grid-cols-[200px_minmax(0,1fr)]'">
+          <header v-if="!isSolo() || !r.id" class="flex items-start gap-2.5">
             <Avatar :id="r.id" :name="r.name" size="lg" />
             <div class="min-w-0 flex-1">
               <h3 class="font-semibold wrap-anywhere">{{ r.name }}</h3>
@@ -115,7 +115,7 @@ const boardLink = (who: number | null, project: number | null) => ({ path: '/tas
           <RouterLink v-for="t in done.slice(0, MAX_DONE)" :key="t.id" :to="{ query: { task: t.id } }" class="flex items-start gap-2 rounded-xl px-2 py-2 outline-hidden transition-colors hover:bg-item-hover focus-visible:bg-item-hover">
             <StatusIcon status="done" class="mt-0.5" />
             <span class="min-w-0 flex-1"><span class="line-clamp-2 wrap-anywhere">{{ t.title }}</span><span class="mt-0.5 flex items-center gap-2 text-xs text-muted"><ProjectTag :id="t.project_id" :name="t.project_name" /><span class="shrink-0">{{ doneText(t) }}</span></span></span>
-            <Avatar :id="t.assignee_id" :name="t.assignee_name" />
+            <Avatar v-if="!isSolo()" :id="t.assignee_id" :name="t.assignee_name" />
           </RouterLink>
           <p v-if="!done.length" class="px-2 pt-1 pb-2 text-muted">30 ngày qua chưa xong task nào.</p>
         </section>

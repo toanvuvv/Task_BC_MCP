@@ -4,7 +4,7 @@ import { computed, reactive, ref } from 'vue';
 import Avatar from '../components/Avatar.vue';
 import Modal from '../components/Modal.vue';
 import PageHead from '../components/PageHead.vue';
-import { ago, api, isAdmin, store, teamOf, toast, useLive, write, type User } from '../lib.ts';
+import { ago, api, isAdmin, isSolo, scopeUsers, store, teamOf, toast, useLive, write, type User } from '../lib.ts';
 
 interface Key { id: number; name: string; prefix: string; created_at: string; last_used_at: string | null }
 const { data: keys } = useLive(() => api<Key[]>('GET', '/me/keys'));
@@ -56,9 +56,9 @@ async function setActive(u: User, active: boolean) { if (await write('PATCH', `/
       <form class="mt-4 flex gap-2" @submit.prevent="createKey"><input v-model="keyName" class="field" required maxlength="60" aria-label="Tên khoá" placeholder="Tên khoá, ví dụ Maus" /><button class="btn">Tạo khoá</button></form>
     </section>
 
-    <section class="card p-5">
-      <div class="flex items-center justify-between"><h2 class="text-base font-semibold">Thành viên</h2><button v-if="isAdmin()" class="btn" @click="adding = true"><Plus class="size-4" />Thêm</button></div>
-      <ul class="mt-3 divide-y divide-border-strong"><li v-for="u in store.users" :key="u.id" class="flex flex-wrap items-center gap-3 py-3"><Avatar :id="u.id" :name="u.name" size="md" /><div class="min-w-0 flex-1 basis-40"><p class="truncate font-medium">{{ u.name }}</p><p class="text-xs text-muted">{{ u.username }}, {{ roleText(u) }}{{ u.active ? '' : ', đã khoá' }}</p></div>
+    <section v-if="!isSolo()" class="card p-5">
+      <div class="flex items-center justify-between"><h2 class="text-base font-semibold">{{ isAdmin() ? 'Thành viên' : 'Nhóm của tôi' }}</h2><button v-if="isAdmin()" class="btn" @click="adding = true"><Plus class="size-4" />Thêm</button></div>
+      <ul class="mt-3 divide-y divide-border-strong"><li v-for="u in scopeUsers()" :key="u.id" class="flex flex-wrap items-center gap-3 py-3"><Avatar :id="u.id" :name="u.name" size="md" /><div class="min-w-0 flex-1 basis-40"><p class="truncate font-medium">{{ u.name }}</p><p class="text-xs text-muted">{{ u.username }}, {{ roleText(u) }}{{ u.active ? '' : ', đã khoá' }}</p></div>
         <button v-if="isAdmin() && u.active && !u.manager_ids.length" class="btn h-9 rounded-lg px-3" @click="openTeam(u)">Chọn nhóm</button>
         <template v-if="isAdmin() && u.id !== store.me!.id"><button class="btn h-9 rounded-lg px-3" @click="changing = u">{{ u.role === 'admin' ? 'Hạ xuống thành viên' : 'Lên quản trị viên' }}</button><button class="btn h-9 rounded-lg px-3" @click="resetting = u">Đặt lại mật khẩu</button><button v-if="u.active" class="btn btn-danger h-9 rounded-lg px-3" @click="locking = u">Khoá</button><button v-else class="btn h-9 rounded-lg px-3" @click="setActive(u, true)">Mở khoá</button></template></li></ul>
     </section>

@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, reactive, ref, watch, type Ref } from 'vue';
-import { canDeleteTask, taskChangeError } from '../../server/permissions.ts';
+import { inScope, taskChangeError } from '../../server/permissions.ts';
 import type { Member, Priority, Project, ProjectStatus, FeatureStatus, Task, TaskInput, TaskStatus, User } from '../../server/service.ts';
 
 export type { AppEvent, Feature, Member, Priority, Project, Stats, Task, TaskDetail, TaskInput, TaskStatus, User } from '../../server/service.ts';
@@ -33,12 +33,16 @@ export const store = reactive({
   toast: null as { text: string; error: boolean } | null,
 });
 export const isAdmin = () => store.me?.role === 'admin';
-export const activeUsers = () => store.users.filter((u) => u.active);
+/** Người mình xem được việc. store.users còn có cả quản lý của mình, chỉ để hiện tên. */
+export const scopeUsers = () => store.users.filter((u) => inScope(store.me!, managersOf, u.id));
+export const activeUsers = () => scopeUsers().filter((u) => u.active);
+export const canEditProject = (p: Project) => isAdmin() || (p.owner_id !== null && inScope(store.me!, managersOf, p.owner_id));
 export const managersOf = (id: number) => store.users.find((u) => u.id === id)?.manager_ids ?? [];
 export const teamOf = (managerId: number) => store.users.filter((u) => u.manager_ids.includes(managerId));
+/** Thành viên không quản lý ai: chỉ có việc của mình, nên mọi thứ về người khác được ẩn. */
+export const isSolo = () => !isAdmin() && !teamOf(store.me!.id).length;
 /** Lý do người đang đăng nhập không được sửa như vậy, null nếu được. Cùng một luật với server. */
 export const denied = (cur: Task | null, patch: TaskInput) => taskChangeError(store.me!, managersOf, cur, patch);
-export const canDelete = (t: Task) => canDeleteTask(store.me!, managersOf, t);
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function toast(text: string, error = false) {
   store.toast = { text, error };

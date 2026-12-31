@@ -6,6 +6,10 @@ type Me = Pick<User, 'id' | 'role'>;
 export type ManagersOf = (userId: number) => number[];
 type Current = Pick<Task, 'assignee_id' | 'status' | 'priority' | 'deadline'>;
 
+/** Phạm vi của một người: chính mình và nhóm mình quản lý; quản trị viên thì tất cả. */
+export const inScope = (me: Me, managersOf: ManagersOf, userId: number) =>
+  me.role === 'admin' || userId === me.id || managersOf(userId).includes(me.id);
+
 /** Lý do không được sửa task như vậy, hoặc null nếu được. cur = null là tạo mới. */
 export function taskChangeError(me: Me, managersOf: ManagersOf, cur: Current | null, patch: TaskInput): string | null {
   const leads = (id: number | null) => {
@@ -21,6 +25,7 @@ export function taskChangeError(me: Me, managersOf: ManagersOf, cur: Current | n
   const leadsBoth = leads(from) && leads(to);
   const claiming = from === null && to === me.id;
 
+  if (to !== from && to !== null && !inScope(me, managersOf, to)) return 'Chỉ giao được việc cho mình hoặc người trong nhóm mình quản lý';
   if (to !== from && !leadsBoth && !claiming) return 'Chỉ quản lý của người đó hoặc quản trị viên giao, chuyển được việc này';
   // Task chưa có người thì xét chính người bấm, để không ai chuyển sang xong rồi mới nhận về mình.
   const touchesDone = (status === 'done' || was === 'done') && (status !== was || to !== from);
@@ -30,6 +35,3 @@ export function taskChangeError(me: Me, managersOf: ManagersOf, cur: Current | n
   if ((changed('deadline') || changed('priority')) && !leads(from)) return 'Chỉ quản lý hoặc quản trị viên đổi được hạn và độ ưu tiên';
   return null;
 }
-
-export const canDeleteTask = (me: Me, managersOf: ManagersOf, task: Pick<Task, 'assignee_id'>) =>
-  me.role === 'admin' || (task.assignee_id !== null && managersOf(task.assignee_id).includes(me.id));

@@ -9,7 +9,7 @@ import Modal from '../components/Modal.vue';
 import Progress from '../components/Progress.vue';
 import ProjectForm from '../components/ProjectForm.vue';
 import StatusIcon from '../components/StatusIcon.vue';
-import { api, dm, doingText, dueText, FEATURE_STATUS, FEATURE_TONE, isAdmin, localDay, percent, PROJECT_STATUS, PROJECT_TONE, projectColor, store, toast, useLive, write, type Feature, type ProjectDetail, type Task } from '../lib.ts';
+import { api, canEditProject, dm, doingText, dueText, FEATURE_STATUS, FEATURE_TONE, localDay, percent, PROJECT_STATUS, PROJECT_TONE, projectColor, store, toast, useLive, write, type Feature, type ProjectDetail, type Task } from '../lib.ts';
 
 const route = useRoute();
 const router = useRouter();
@@ -55,7 +55,7 @@ async function remove() {
     <header class="card mb-4 p-5">
       <div class="flex flex-wrap items-start gap-3"><span class="mt-2 size-3 shrink-0 rounded-full" :style="{ background: projectColor(project.id) }" />
         <div class="min-w-0 flex-1 basis-60"><h1 class="text-lg font-semibold wrap-anywhere">{{ project.name }}</h1><p v-if="project.description" class="mt-1 max-w-[75ch] text-muted whitespace-pre-line wrap-anywhere">{{ project.description }}</p></div>
-        <div class="flex gap-2"><button v-if="!project.total && isAdmin()" class="btn btn-danger" @click="confirming = 'project'">Xoá</button><button class="btn" @click="editingProject = true"><Pencil class="size-4" />Sửa</button></div></div>
+        <div class="flex gap-2"><button v-if="!project.total && canEditProject(project)" class="btn btn-danger" @click="confirming = 'project'">Xoá</button><button v-if="canEditProject(project)" class="btn" @click="editingProject = true"><Pencil class="size-4" />Sửa</button></div></div>
       <div class="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
         <span class="badge" :class="PROJECT_TONE[project.status]">{{ PROJECT_STATUS[project.status] }}</span>
         <span v-if="project.owner_name" class="flex items-center gap-2"><Avatar :id="project.owner_id" :name="project.owner_name" />{{ project.owner_name }}</span>
@@ -66,7 +66,7 @@ async function remove() {
 
     <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
       <section class="card p-3">
-        <div class="mb-1 flex h-9 items-center justify-between pl-3"><h2 class="font-semibold">Feature</h2><button class="btn-icon" aria-label="Thêm feature" @click="adding = true"><Plus class="size-4" /></button></div>
+        <div class="mb-1 flex h-9 items-center justify-between pl-3"><h2 class="font-semibold">Feature</h2><button v-if="canEditProject(project)" class="btn-icon" aria-label="Thêm feature" @click="adding = true"><Plus class="size-4" /></button></div>
         <div class="flex flex-col gap-1">
           <button v-for="f in project.features" :key="f.id" class="rounded-xl px-3 py-2.5 text-left outline-hidden transition-colors" :class="f.id === selectedId ? 'bg-primary-light' : 'hover:bg-item-hover'" :aria-pressed="f.id === selectedId" @click="pick(f.id)">
             <span class="mb-2 flex items-baseline gap-2"><span class="line-clamp-2 min-w-0 flex-1 font-medium wrap-anywhere">{{ f.name }}</span><span class="text-xs text-foreground/70 tabular-nums">{{ f.done }}/{{ f.total }}</span></span>
@@ -86,9 +86,9 @@ async function remove() {
           </form>
           <template v-else>
             <div class="mb-4 flex flex-wrap items-center gap-2"><h2 class="min-w-0 text-base font-semibold wrap-anywhere">{{ feature.name }}</h2><span class="badge" :class="FEATURE_TONE[feature.status]">{{ FEATURE_STATUS[feature.status] }}</span>
-              <span class="ml-auto flex"><button class="btn-icon" aria-label="Sửa spec" title="Sửa spec" @click="edit(feature)"><Pencil class="size-4" /></button><button v-if="isAdmin()" class="btn-icon hover:text-rose-700" aria-label="Xoá feature" title="Xoá feature" @click="confirming = 'feature'"><Trash2 class="size-4" /></button></span></div>
+              <span class="ml-auto flex"><button v-if="canEditProject(project)" class="btn-icon" aria-label="Sửa spec" title="Sửa spec" @click="edit(feature)"><Pencil class="size-4" /></button><button v-if="canEditProject(project)" class="btn-icon hover:text-rose-700" aria-label="Xoá feature" title="Xoá feature" @click="confirming = 'feature'"><Trash2 class="size-4" /></button></span></div>
             <div v-if="spec" class="prose-spec max-w-[75ch]" v-html="spec" />
-            <div v-else class="empty"><p class="mb-3">Chưa có spec</p><button class="btn" @click="edit(feature)">Viết spec</button></div>
+            <div v-else class="empty"><p class="mb-3">Chưa có spec</p><button v-if="canEditProject(project)" class="btn" @click="edit(feature)">Viết spec</button></div>
           </template>
         </section>
         <section class="card p-3">

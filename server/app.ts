@@ -10,7 +10,7 @@ import * as auth from './auth.ts';
 import type { Db } from './db.ts';
 import { createMcp } from './mcp.ts';
 import { body, statsQuery, taskQuery } from './schema.ts';
-import { AppError, createService, type Actor, type User } from './service.ts';
+import { AppError, createService, type User } from './service.ts';
 
 declare module 'fastify' {
   interface FastifyRequest { user: User }
@@ -71,32 +71,32 @@ export async function buildApp(db: Db, o: { secureCookie?: boolean; trustProxy?:
       if (!user) throw new AppError(401, 'unauthenticated', 'Phiên đăng nhập đã hết, đăng nhập lại');
       req.user = user;
     });
-    const actor = (req: FastifyRequest): Actor => ({ user: req.user, via: 'web' });
+    const my = (req: FastifyRequest) => service.as({ user: req.user, via: 'web' });
     const pid = (req: FastifyRequest) => z.coerce.number().int().positive().parse((req.params as { id: string }).id);
     const admin = (req: FastifyRequest) => {
       if (req.user.role !== 'admin') throw new AppError(403, 'forbidden', 'Chỉ quản trị viên làm được việc này');
     };
     const ok = { ok: true };
 
-    r.get('/users', () => service.listUsers());
-    r.get('/projects', () => service.listProjects());
-    r.get('/projects/:id', (req) => service.getProject(pid(req)));
-    r.post('/projects', (req) => service.createProject(actor(req), body.createProject.parse(req.body)));
-    r.patch('/projects/:id', (req) => service.updateProject(actor(req), pid(req), body.updateProject.parse(req.body)));
-    r.delete('/projects/:id', (req) => { admin(req); service.deleteProject(actor(req), pid(req)); return ok; });
+    r.get('/users', (req) => my(req).listUsers());
+    r.get('/projects', (req) => my(req).listProjects());
+    r.get('/projects/:id', (req) => my(req).getProject(pid(req)));
+    r.post('/projects', (req) => my(req).createProject(body.createProject.parse(req.body)));
+    r.patch('/projects/:id', (req) => my(req).updateProject(pid(req), body.updateProject.parse(req.body)));
+    r.delete('/projects/:id', (req) => { my(req).deleteProject(pid(req)); return ok; });
 
-    r.post('/features', (req) => service.createFeature(actor(req), body.createFeature.parse(req.body)));
-    r.patch('/features/:id', (req) => service.updateFeature(actor(req), pid(req), body.updateFeature.parse(req.body)));
-    r.delete('/features/:id', (req) => { admin(req); service.deleteFeature(actor(req), pid(req)); return ok; });
+    r.post('/features', (req) => my(req).createFeature(body.createFeature.parse(req.body)));
+    r.patch('/features/:id', (req) => my(req).updateFeature(pid(req), body.updateFeature.parse(req.body)));
+    r.delete('/features/:id', (req) => { my(req).deleteFeature(pid(req)); return ok; });
 
-    r.get('/tasks', (req) => service.listTasks(taskQuery.parse(req.query)));
-    r.get('/tasks/:id', (req) => service.getTask(pid(req)));
-    r.post('/tasks', (req) => service.createTask(actor(req), body.createTask.parse(req.body)));
-    r.patch('/tasks/:id', (req) => service.updateTask(actor(req), pid(req), body.updateTask.parse(req.body)));
-    r.delete('/tasks/:id', (req) => { service.deleteTask(actor(req), pid(req)); return ok; });
-    r.post('/tasks/:id/notes', (req) => service.addNote(actor(req), pid(req), body.note.parse(req.body).text));
+    r.get('/tasks', (req) => my(req).listTasks(taskQuery.parse(req.query)));
+    r.get('/tasks/:id', (req) => my(req).getTask(pid(req)));
+    r.post('/tasks', (req) => my(req).createTask(body.createTask.parse(req.body)));
+    r.patch('/tasks/:id', (req) => my(req).updateTask(pid(req), body.updateTask.parse(req.body)));
+    r.delete('/tasks/:id', (req) => { my(req).deleteTask(pid(req)); return ok; });
+    r.post('/tasks/:id/notes', (req) => my(req).addNote(pid(req), body.note.parse(req.body).text));
 
-    r.get('/stats', (req) => service.getStats(statsQuery.parse(req.query)));
+    r.get('/stats', (req) => my(req).getStats(statsQuery.parse(req.query)));
 
     r.post('/me/password', limited, async (req, reply) => {
       const b = body.changePassword.parse(req.body);
@@ -123,7 +123,7 @@ export async function buildApp(db: Db, o: { secureCookie?: boolean; trustProxy?:
       if (b.password) await auth.setPassword(db, uid, b.password);
       return ok;
     });
-    r.put('/users/:id/team', (req) => { service.setTeam(actor(req), pid(req), body.team.parse(req.body).member_ids); return ok; });
+    r.put('/users/:id/team', (req) => { my(req).setTeam(pid(req), body.team.parse(req.body).member_ids); return ok; });
   }, { prefix: '/api' });
 
   // ---------- MCP: khoá cá nhân trong header Authorization ----------
