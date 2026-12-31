@@ -23,61 +23,44 @@ async function setup() {
 const code = (c: string) => (e: unknown) => (e as { code: string }).code === c;
 const denied = code('forbidden');
 
-test('task của người có quản lý: tự làm tới review, quản lý duyệt xong và mở lại', async () => {
+test('người làm tự chuyển xong, mở lại, đổi hạn và ưu tiên; quản lý và quản trị viên cũng được', async () => {
   const { service, id, as } = await setup();
   const t = service.createTask(as('lan'), { title: 'A', assignee_id: id.mai });
-  assert.throws(() => service.updateTask(as('tu'), t.id, { status: 'doing' }), denied);
-  service.updateTask(as('mai'), t.id, { status: 'doing' });
-  service.updateTask(as('mai'), t.id, { status: 'review' });
-  assert.throws(() => service.updateTask(as('mai'), t.id, { status: 'done' }), denied);
-  assert.equal(service.updateTask(as('hoa'), t.id, { status: 'done' }).status, 'done', 'quản lý nào của người đó duyệt cũng được');
-  assert.throws(() => service.updateTask(as('mai'), t.id, { status: 'doing' }), denied);
-  assert.equal(service.updateTask(as('lan'), t.id, { status: 'doing' }).status, 'doing');
-  assert.equal(service.updateTask(as('sep'), t.id, { status: 'done' }).status, 'done');
+  for (const who of ['mai', 'lan', 'hoa', 'sep'] as const) {
+    assert.equal(service.updateTask(as(who), t.id, { status: 'done' }).status, 'done', who);
+    assert.equal(service.updateTask(as(who), t.id, { status: 'doing' }).done_at, null, who);
+    const plan = service.updateTask(as(who), t.id, { deadline: `2027-01-0${id[who]}`, priority: id[who] % 2 ? 'high' : 'low' });
+    assert.equal(plan.deadline, `2027-01-0${id[who]}`, who);
+  }
+  assert.equal(service.createTask(as('mai'), { title: 'B', assignee_id: id.mai, status: 'done' }).status, 'done');
 });
 
-test('hạn, ưu tiên, người làm chỉ quản lý đổi; nội dung và báo kẹt thì ai cũng sửa được', async () => {
+test('người ngoài phạm vi không sửa được gì', async () => {
   const { service, id, as } = await setup();
   const t = service.createTask(as('lan'), { title: 'A', assignee_id: id.nam });
-  for (const who of ['nam', 'tu', 'hoa'] as const) {
-    assert.throws(() => service.updateTask(as(who), t.id, { deadline: '2027-01-05' }), denied);
-    assert.throws(() => service.updateTask(as(who), t.id, { priority: 'high' }), denied);
-    assert.throws(() => service.updateTask(as(who), t.id, { assignee_id: null }), denied);
-    assert.throws(() => service.updateTask(as(who), t.id, { assignee_id: id[who === 'nam' ? 'tu' : who] }), denied);
-    assert.equal(service.updateTask(as(who), t.id, { description: who, blocked_reason: 'chờ', priority: 'normal' }).description, who, 'gửi lại giá trị cũ không bị chặn');
+  for (const who of ['mai', 'tu', 'hoa'] as const) {
+    for (const patch of [{ title: 'x' }, { status: 'done' }, { deadline: '2027-01-05' }, { priority: 'high' }, { assignee_id: null }, { assignee_id: id[who] }] as const) {
+      assert.throws(() => service.updateTask(as(who), t.id, patch), denied);
+    }
   }
-  assert.equal(service.updateTask(as('lan'), t.id, { deadline: '2027-01-05', priority: 'high', assignee_id: id.mai }).assignee_id, id.mai);
 });
 
 test('nhận việc chưa có người và giao việc', async () => {
   const { service, id, as } = await setup();
   const free = () => service.createTask(as('mai'), { title: 'A' }).id;
-  assert.equal(service.updateTask(as('mai'), free(), { assignee_id: id.mai, status: 'doing' }).assignee_id, id.mai);
-  assert.equal(service.createTask(as('mai'), { title: 'B', assignee_id: id.mai, deadline: '2027-01-05' }).assignee_id, id.mai);
+  assert.equal(service.updateTask(as('mai'), free(), { assignee_id: id.mai, status: 'done' }).assignee_id, id.mai);
   assert.throws(() => service.updateTask(as('mai'), free(), { assignee_id: id.tu }), denied, 'không giao cho người ngoài nhóm');
-  assert.throws(() => service.updateTask(as('tu'), free(), { assignee_id: id.mai }), denied);
+  assert.throws(() => service.updateTask(as('mai'), free(), { assignee_id: id.lan }), denied, 'không giao ngược cho quản lý');
   assert.throws(() => service.createTask(as('hoa'), { title: 'C', assignee_id: id.nam }), denied);
+  const t = service.createTask(as('lan'), { title: 'D', assignee_id: id.nam });
+  assert.equal(service.updateTask(as('lan'), t.id, { assignee_id: id.mai }).assignee_id, id.mai);
 });
 
-test('không lách được bước duyệt', async () => {
-  const { service, id, as } = await setup();
-  const free = service.createTask(as('tu'), { title: 'A' });
-  assert.throws(() => service.createTask(as('mai'), { title: 'B', assignee_id: id.mai, status: 'done' }), denied);
-  assert.throws(() => service.createTask(as('mai'), { title: 'B', status: 'done' }), denied);
-  assert.throws(() => service.updateTask(as('mai'), free.id, { status: 'done' }), denied, 'xong trước rồi mới nhận');
-  assert.throws(() => service.updateTask(as('mai'), free.id, { status: 'done', assignee_id: id.mai }), denied);
-  service.updateTask(as('tu'), free.id, { status: 'done' });
-  assert.throws(() => service.updateTask(as('mai'), free.id, { assignee_id: id.mai }), denied, 'nhận task đã xong');
-});
-
-test('người không có quản lý làm như cũ; quản lý tự duyệt; quản lý bị khoá thì thôi chờ duyệt', async () => {
+test('quản lý bị khoá thì hết quyền với nhóm, người làm vẫn tự làm', async () => {
   const { db, service, id, as } = await setup();
-  for (const who of ['tu', 'lan'] as const) {
-    const t = service.createTask(as(who), { title: 'A', assignee_id: id[who] });
-    assert.equal(service.updateTask(as(who), t.id, { status: 'done' }).status, 'done');
-  }
   const t = service.createTask(as('lan'), { title: 'B', assignee_id: id.nam });
   db.prepare('UPDATE users SET active = 0 WHERE id = ?').run(id.lan);
+  assert.throws(() => service.updateTask(as('lan'), t.id, { status: 'done' }), denied);
   assert.equal(service.updateTask(as('nam'), t.id, { status: 'done' }).status, 'done');
 });
 
@@ -124,7 +107,9 @@ test('luật giống nhau qua HTTP và MCP; lên quản trị viên thì ra kh�
   const http = async (who: keyof typeof id, method: 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: object) =>
     (await app.inject({ method, url, payload, cookies: { bt_session: createSession(db, id[who]) } })).statusCode;
   const t = service.createTask(as('lan'), { title: 'A', assignee_id: id.nam });
-  assert.equal(await http('nam', 'PATCH', `/api/tasks/${t.id}`, { status: 'done' }), 403);
+  assert.equal(await http('tu', 'PATCH', `/api/tasks/${t.id}`, { status: 'done' }), 404);
+  assert.equal(await http('nam', 'PATCH', `/api/tasks/${t.id}`, { status: 'done' }), 200);
+  service.updateTask(as('nam'), t.id, { status: 'todo' });
   assert.equal(await http('lan', 'PUT', `/api/users/${id.lan}/team`, { member_ids: [id.tu] }), 403);
   const mcp = async (who: keyof typeof id) => {
     const r = await app.inject({
@@ -133,9 +118,9 @@ test('luật giống nhau qua HTTP và MCP; lên quản trị viên thì ra kh�
     });
     return r.body;
   };
-  assert.match(await mcp('nam'), /forbidden/);
+  assert.match(await mcp('tu'), /not_found/);
   assert.equal(service.getTask(t.id).status, 'todo');
-  assert.doesNotMatch(await mcp('lan'), /forbidden/);
+  assert.doesNotMatch(await mcp('nam'), /isError/);
   assert.equal(service.getTask(t.id).status, 'done');
   assert.equal(await http('lan', 'DELETE', `/api/tasks/${t.id}`), 200);
   assert.equal(await http('sep', 'PUT', `/api/users/${id.lan}/team`, { member_ids: [id.mai, id.nam, id.tu] }), 200);

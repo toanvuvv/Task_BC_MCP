@@ -11,7 +11,7 @@ export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 export type FeatureStatus = 'empty' | 'todo' | 'doing' | 'done';
 
 export interface User { id: number; username: string; name: string; role: 'admin' | 'member'; active: number }
-/** manager_ids chỉ gồm quản lý đang hoạt động: quản lý bị khoá thì task không phải chờ họ duyệt. */
+/** manager_ids chỉ gồm quản lý đang hoạt động: quản lý bị khoá thì không còn quyền gì với nhóm. */
 export interface Member extends User { manager_ids: number[] }
 export interface Actor { user: User; via: 'web' | 'mcp' }
 
@@ -441,7 +441,7 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
       if (t.project_id != null) getProject(t.project_id, viewer);
     };
     return {
-      /** Người trong phạm vi, kèm quản lý của họ để biết ai duyệt. */
+      /** Người trong phạm vi, kèm quản lý của họ để hiện tên. */
       listUsers() {
         const users = listUsers();
         const scope = users.filter((u) => owns(u.id));

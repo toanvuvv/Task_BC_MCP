@@ -2,7 +2,7 @@
 import { Bot, CircleAlert, Trash2, X } from '@lucide/vue';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ago, api, denied, dm, isSolo, managersOf, PRIORITY, projectColor, scopeUsers, STATUS, store, toast, write, type AppEvent, type ProjectDetail, type Task, type TaskDetail, type TaskInput, type TaskStatus } from '../lib.ts';
+import { ago, api, denied, dm, isSolo, PRIORITY, projectColor, scopeUsers, STATUS, store, toast, write, type AppEvent, type ProjectDetail, type Task, type TaskDetail, type TaskInput, type TaskStatus } from '../lib.ts';
 import Avatar from './Avatar.vue';
 import Modal from './Modal.vue';
 import StatusIcon from './StatusIcon.vue';
@@ -71,12 +71,6 @@ async function save(patch: TaskInput) {
 }
 /** Lý do không được đổi như vậy. Task mới thì xét cả form, vì mọi ô được gửi cùng lúc. */
 const why = (patch: TaskInput) => (isNew.value ? denied(null, { ...form, ...patch }) : task.value ? denied(task.value, patch) : null);
-const planLock = computed(() => (isNew.value ? null : why({ priority: task.value?.priority === 'high' ? 'low' : 'high' })));
-const approvers = computed(() => {
-  if (form.status === 'done' || !why({ status: 'done' })) return '';
-  const ids = managersOf(form.assignee_id ?? store.me!.id);
-  return store.users.filter((u) => ids.includes(u.id)).map((u) => u.name).join(' hoặc ');
-});
 const nextAssignee = (id: number) => (form.assignee_id === id ? null : id);
 function saveTitle() {
   if (!isNew.value && !form.title.trim()) { form.title = task.value!.title; return; }
@@ -141,7 +135,6 @@ const projects = computed(() => store.projects.filter((p) => p.status !== 'done'
               <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <button v-for="(label, s) in STATUS" :key="s" type="button" :aria-pressed="form.status === s" :disabled="form.status !== s && !!why({ status: s })" :title="(form.status !== s && why({ status: s })) || undefined" class="btn px-2" :class="form.status === s && 'border-focus bg-primary-light hover:bg-primary-light'" @click="form.status = s; save({ status: s })"><StatusIcon :status="s" />{{ label }}</button>
               </div>
-              <p v-if="approvers" class="mt-2 text-xs text-muted">Làm xong thì chuyển sang Review, {{ approvers }} duyệt.</p>
             </fieldset>
 
             <fieldset v-if="!isSolo() || form.assignee_id !== store.me!.id"><legend class="label">Người làm</legend>
@@ -157,9 +150,9 @@ const projects = computed(() => store.projects.filter((p) => p.status !== 'done'
               <div><label class="label" for="t-feature">Feature</label>
                 <select id="t-feature" v-model="form.feature_id" class="field" :disabled="!form.project_id" @change="save({ feature_id: form.feature_id })"><option :value="null">Không thuộc feature</option><option v-for="f in features" :key="f.id" :value="f.id">{{ f.name }}</option></select></div>
               <div><label class="label" for="t-due">Hạn</label>
-                <input id="t-due" type="date" class="field" :disabled="!!planLock" :title="planLock || undefined" :value="form.deadline ?? ''" @change="form.deadline = ($event.target as HTMLInputElement).value || null; save({ deadline: form.deadline })" /></div>
+                <input id="t-due" type="date" class="field" :value="form.deadline ?? ''" @change="form.deadline = ($event.target as HTMLInputElement).value || null; save({ deadline: form.deadline })" /></div>
               <div><label class="label" for="t-prio">Ưu tiên</label>
-                <select id="t-prio" v-model="form.priority" class="field" :disabled="!!planLock" :title="planLock || undefined" @change="save({ priority: form.priority })"><option v-for="(label, p) in PRIORITY" :key="p" :value="p">{{ label }}</option></select></div>
+                <select id="t-prio" v-model="form.priority" class="field" @change="save({ priority: form.priority })"><option v-for="(label, p) in PRIORITY" :key="p" :value="p">{{ label }}</option></select></div>
             </div>
 
             <div v-if="form.status !== 'done'">
