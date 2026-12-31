@@ -23,16 +23,34 @@ async function setup() {
 const code = (c: string) => (e: unknown) => (e as { code: string }).code === c;
 const denied = code('forbidden');
 
-test('người làm tự chuyển xong, mở lại, đổi hạn và ưu tiên; quản lý và quản trị viên cũng được', async () => {
+test('người làm tự chuyển xong, mở lại, đổi ưu tiên; quản lý và quản trị viên cũng được', async () => {
   const { service, id, as } = await setup();
   const t = service.createTask(as('lan'), { title: 'A', assignee_id: id.mai });
   for (const who of ['mai', 'lan', 'hoa', 'sep'] as const) {
     assert.equal(service.updateTask(as(who), t.id, { status: 'done' }).status, 'done', who);
     assert.equal(service.updateTask(as(who), t.id, { status: 'doing' }).done_at, null, who);
-    const plan = service.updateTask(as(who), t.id, { deadline: `2027-01-0${id[who]}`, priority: id[who] % 2 ? 'high' : 'low' });
-    assert.equal(plan.deadline, `2027-01-0${id[who]}`, who);
+    const priority = id[who] % 2 ? 'high' : 'low';
+    assert.equal(service.updateTask(as(who), t.id, { priority }).priority, priority, who);
   }
   assert.equal(service.createTask(as('mai'), { title: 'B', assignee_id: id.mai, status: 'done' }).status, 'done');
+});
+
+test('hạn: người có quản lý đặt được lúc tạo, sau đó chỉ quản lý và quản trị viên đổi', async () => {
+  const { db, service, id, as } = await setup();
+  const t = service.createTask(as('mai'), { title: 'A', assignee_id: id.mai, deadline: '2027-01-05' });
+  for (const deadline of ['2027-02-01', null]) assert.throws(() => service.updateTask(as('mai'), t.id, { deadline }), denied);
+  assert.throws(() => service.updateTask(as('mai'), t.id, { deadline: '2027-02-01', assignee_id: null }), denied);
+  assert.equal(service.updateTask(as('mai'), t.id, { deadline: '2027-01-05', title: 'B' }).title, 'B', 'gửi lại hạn cũ không bị chặn');
+  service.updateTask(as('mai'), t.id, { assignee_id: null });
+  assert.throws(() => service.updateTask(as('mai'), t.id, { deadline: '2027-02-01' }), denied, 'bỏ trống người làm rồi đổi hạn');
+  service.updateTask(as('mai'), t.id, { assignee_id: id.mai });
+  for (const who of ['lan', 'hoa', 'sep'] as const) {
+    assert.equal(service.updateTask(as(who), t.id, { deadline: `2027-03-0${id[who]}` }).deadline, `2027-03-0${id[who]}`, who);
+  }
+  const own = service.createTask(as('tu'), { title: 'C', assignee_id: id.tu });
+  assert.equal(service.updateTask(as('tu'), own.id, { deadline: '2027-01-05' }).deadline, '2027-01-05', 'không có quản lý thì tự đổi');
+  db.prepare('UPDATE users SET active = 0 WHERE id IN (?, ?)').run(id.lan, id.hoa);
+  assert.equal(service.updateTask(as('mai'), t.id, { deadline: '2027-04-01' }).deadline, '2027-04-01', 'quản lý bị khoá hết thì tự đổi');
 });
 
 test('người ngoài phạm vi không sửa được gì', async () => {

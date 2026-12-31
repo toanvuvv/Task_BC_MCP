@@ -71,6 +71,7 @@ async function save(patch: TaskInput) {
 }
 /** Lý do không được đổi như vậy. Task mới thì xét cả form, vì mọi ô được gửi cùng lúc. */
 const why = (patch: TaskInput) => (isNew.value ? denied(null, { ...form, ...patch }) : task.value ? denied(task.value, patch) : null);
+const dueLock = computed(() => (task.value && !isNew.value ? why({ deadline: task.value.deadline ? null : '2000-01-01' }) : null));
 const nextAssignee = (id: number) => (form.assignee_id === id ? null : id);
 function saveTitle() {
   if (!isNew.value && !form.title.trim()) { form.title = task.value!.title; return; }
@@ -150,7 +151,8 @@ const projects = computed(() => store.projects.filter((p) => p.status !== 'done'
               <div><label class="label" for="t-feature">Feature</label>
                 <select id="t-feature" v-model="form.feature_id" class="field" :disabled="!form.project_id" @change="save({ feature_id: form.feature_id })"><option :value="null">Không thuộc feature</option><option v-for="f in features" :key="f.id" :value="f.id">{{ f.name }}</option></select></div>
               <div><label class="label" for="t-due">Hạn</label>
-                <input id="t-due" type="date" class="field" :value="form.deadline ?? ''" @change="form.deadline = ($event.target as HTMLInputElement).value || null; save({ deadline: form.deadline })" /></div>
+                <input id="t-due" type="date" class="field" :disabled="!!dueLock" :aria-describedby="dueLock ? 't-due-lock' : undefined" :value="form.deadline ?? ''" @change="form.deadline = ($event.target as HTMLInputElement).value || null; save({ deadline: form.deadline })" />
+                <p v-if="dueLock" id="t-due-lock" class="mt-1.5 text-xs text-muted">{{ dueLock }}</p></div>
               <div><label class="label" for="t-prio">Ưu tiên</label>
                 <select id="t-prio" v-model="form.priority" class="field" @change="save({ priority: form.priority })"><option v-for="(label, p) in PRIORITY" :key="p" :value="p">{{ label }}</option></select></div>
             </div>
