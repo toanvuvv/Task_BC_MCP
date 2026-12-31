@@ -91,7 +91,7 @@ function buildServer(service: Service, user: User) {
   tool('get_task', 'Chi tiết một task: mô tả, ghi chú, lịch sử thay đổi.', false, z.strictObject({ task_id: id }), (a) => service.getTask(a.task_id));
 
   tool('create_project', 'Tạo project mới.', true,
-    z.strictObject({ name: title, description: longText.optional(), status: z.enum(PROJECT_STATUSES).optional(), owner: who.optional(), deadline: day.optional() }),
+    z.strictObject({ name: title, description: longText.optional(), status: z.enum(PROJECT_STATUSES).optional(), owner: who.optional().describe('Người phụ trách; bỏ trống = chủ của khoá đang dùng'), deadline: day.optional() }),
     ({ owner, ...p }) => service.createProject(actor, { ...p, owner_id: person(owner) }));
   tool('upsert_feature', 'Tạo feature (truyền project_id + name) hoặc sửa feature có sẵn (truyền feature_id). spec là markdown và thay toàn bộ spec cũ: đọc spec hiện tại bằng get_project trước khi sửa.', true,
     z.strictObject({ feature_id: id.optional(), project_id: id.optional(), name: title.optional(), spec: longText.optional() }),

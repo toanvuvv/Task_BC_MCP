@@ -140,3 +140,10 @@ test('MCP: bắt tay, liệt kê tool, ghi thay chủ khoá, lỗi đọc đư�
   assert.ok((await call('create_task', { title: 'X', la: 1 })).error, 'trường lạ bị từ chối');
   await app.close();
 });
+
+test('project mới: người tạo là người phụ trách, trừ khi chọn người khác hoặc cố ý để trống', async () => {
+  const { service, an, binh } = await setup();
+  assert.equal(service.createProject(binh, { name: 'A' }).owner_id, binh.user.id);
+  assert.equal(service.createProject({ ...binh, via: 'mcp' }, { name: 'B', owner_id: an.user.id }).owner_id, an.user.id);
+  assert.equal(service.createProject(binh, { name: 'C', owner_id: null }).owner_id, null);
+});

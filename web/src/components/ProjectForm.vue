@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
-import { activeUsers, PROJECT_STATUS, write, type Project } from '../lib.ts';
+import { activeUsers, PROJECT_STATUS, store, write, type Project } from '../lib.ts';
 import Modal from './Modal.vue';
 const props = defineProps<{ project?: Project }>();
 const emit = defineEmits<{ close: []; saved: [Project] }>();
 const p = props.project;
-const f = reactive({ name: p?.name ?? '', description: p?.description ?? '', status: p?.status ?? 'active', owner_id: p?.owner_id ?? null, deadline: p?.deadline ?? '' });
+const f = reactive({ name: p?.name ?? '', description: p?.description ?? '', status: p?.status ?? 'active', owner_id: p ? p.owner_id : store.me!.id, deadline: p?.deadline ?? '' });
 const busy = ref(false);
 async function save() {
   busy.value = true;

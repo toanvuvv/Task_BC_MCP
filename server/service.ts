@@ -140,11 +140,13 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
     if (id == null) return;
     if (!db.prepare('SELECT 1 FROM users WHERE id = ? AND active = 1').get(id)) throw notFound('thành viên', id);
   }
+  /** Không nói ai phụ trách thì là người tạo; null là cố ý để trống. */
   function createProject(actor: Actor, input: ProjectInput & { name: string }) {
-    checkUser(input.owner_id);
+    const owner = input.owner_id === undefined ? actor.user.id : input.owner_id;
+    checkUser(owner);
     return tx(db, () => {
       const r = db.prepare('INSERT INTO projects (name, description, status, owner_id, deadline, created_at) VALUES (?,?,?,?,?,?)')
-        .run(input.name, input.description ?? '', input.status ?? 'active', input.owner_id ?? null, input.deadline ?? null, stamp());
+        .run(input.name, input.description ?? '', input.status ?? 'active', owner, input.deadline ?? null, stamp());
       const id = Number(r.lastInsertRowid);
       log(actor, 'project', id, input.name, 'create');
       return getProject(id);
