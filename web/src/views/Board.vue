@@ -6,7 +6,7 @@ import Avatar from '../components/Avatar.vue';
 import PageHead from '../components/PageHead.vue';
 import StatusIcon from '../components/StatusIcon.vue';
 import TaskCard from '../components/TaskCard.vue';
-import { activeUsers, api, localDay, STATUS, store, useLive, write, type Task, type TaskStatus } from '../lib.ts';
+import { activeUsers, api, denied, localDay, STATUS, store, teamOf, toast, useLive, write, type Task, type TaskStatus } from '../lib.ts';
 
 const DONE_DAYS = 14;
 const route = useRoute();
@@ -14,14 +14,18 @@ const router = useRouter();
 // Bộ lọc nằm trên URL: gửi link là người khác thấy đúng view đó, tải lại không mất.
 const who = computed(() => Number(route.query.who) || undefined);
 const project = computed(() => Number(route.query.project) || undefined);
+const team = computed(() => Number(route.query.team) || undefined);
+const people = computed(() => (team.value ? teamOf(team.value) : activeUsers()));
+const toggleTeam = () => router.replace({ query: { ...route.query, who: undefined, team: team.value ? undefined : store.me!.id } });
 const setFilter = (key: string, v: number | undefined) => router.replace({ query: { ...route.query, [key]: v } });
 
 const { data, error, reload } = useLive(() => {
   const q = new URLSearchParams({ done_since: localDay(new Date(Date.now() - DONE_DAYS * 864e5)) });
   if (who.value) q.set('assignee_id', String(who.value));
   if (project.value) q.set('project_id', String(project.value));
+  if (team.value) q.set('manager_id', String(team.value));
   return api<{ items: Task[] }>('GET', `/tasks?${q}`);
-}, () => [who.value, project.value]);
+}, () => [who.value, project.value, team.value]);
 
 const columns = computed(() => (Object.keys(STATUS) as TaskStatus[]).map((status) => ({ status, items: (data.value?.items ?? []).filter((t) => t.status === status) })));
 const dragging = ref<Task | null>(null);
@@ -35,6 +39,8 @@ async function drop(status: TaskStatus) {
   const t = dragging.value;
   dragging.value = over.value = null;
   if (!t || t.status === status) return;
+  const reason = denied(t, { status });
+  if (reason) return toast(reason, true);
   const row = data.value?.items.find((x) => x.id === t.id);
   if (row) { row.status = status; if (status === 'done') row.done_at = new Date().toISOString(); } // hiện ngay, lỗi thì tải lại
   if (!(await write('PATCH', `/tasks/${t.id}`, { status }))) reload();
@@ -43,8 +49,9 @@ async function drop(status: TaskStatus) {
 <template>
   <PageHead title="Task">
     <div class="flex flex-wrap items-center gap-3">
+      <button v-if="team || teamOf(store.me!.id).length" class="btn" :class="team ? 'border-focus bg-primary-light hover:bg-primary-light' : ''" :aria-pressed="!!team" @click="toggleTeam">{{ !team || team === store.me!.id ? 'Nhóm của tôi' : `Nhóm của ${store.users.find((u) => u.id === team)?.name ?? '?'}` }}</button>
       <div class="flex gap-1" role="group" aria-label="Lọc theo người">
-        <button v-for="u in activeUsers()" :key="u.id" class="rounded-full p-1 ring-2 outline-hidden transition" :class="who === u.id ? 'ring-primary' : ['ring-transparent hover:bg-background-hover', who && 'opacity-50']" :aria-pressed="who === u.id" :aria-label="u.name" @click="setFilter('who', who === u.id ? undefined : u.id)"><Avatar :id="u.id" :name="u.name" size="md" /></button>
+        <button v-for="u in people" :key="u.id" class="rounded-full p-1 ring-2 outline-hidden transition" :class="who === u.id ? 'ring-primary' : ['ring-transparent hover:bg-background-hover', who && 'opacity-50']" :aria-pressed="who === u.id" :aria-label="u.name" @click="setFilter('who', who === u.id ? undefined : u.id)"><Avatar :id="u.id" :name="u.name" size="md" /></button>
       </div>
       <select class="field w-52" aria-label="Lọc theo project" :value="project ?? ''" @change="setFilter('project', Number(($event.target as HTMLSelectElement).value) || undefined)"><option value="">Mọi project</option><option v-for="p in store.projects" :key="p.id" :value="p.id">{{ p.name }}</option></select>
     </div>

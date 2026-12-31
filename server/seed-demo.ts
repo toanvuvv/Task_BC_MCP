@@ -1,5 +1,5 @@
 // npm run demo: tạo dữ liệu mẫu ở data/demo.db (nếu chưa có) rồi chạy server trên đó. Không đụng tới data/task.db.
-// Đăng nhập: tuan / demo-task-2026 (cả năm người cùng mật khẩu này).
+// Đăng nhập: tuan / demo-task-2026 (cả năm người cùng mật khẩu này). tuan là quản trị viên, thao quản lý khang và linh.
 import { existsSync } from 'node:fs';
 import { createUser } from './auth.ts';
 import { openDb } from './db.ts';
@@ -83,5 +83,7 @@ async function seed() {
     if (status === 'review') { at(0.5); service.updateTask(as(who!, 'mcp'), t.id, { status }); service.addNote(as(who!, 'mcp'), t.id, 'Đã đẩy code, chờ xem lại.'); }
     if (blocked) { at(1); service.updateTask(as(who!), t.id, { blocked_reason: blocked }); }
   }
+  // Đặt nhóm sau cùng: phần trên cho mọi người tự chuyển task sang xong.
+  service.setTeam(as(0), ids[1], [ids[2], ids[3]]);
   db.close();
 }

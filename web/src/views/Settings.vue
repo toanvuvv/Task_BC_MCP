@@ -4,7 +4,7 @@ import { computed, reactive, ref } from 'vue';
 import Avatar from '../components/Avatar.vue';
 import Modal from '../components/Modal.vue';
 import PageHead from '../components/PageHead.vue';
-import { ago, api, isAdmin, store, toast, useLive, write, type User } from '../lib.ts';
+import { ago, api, isAdmin, store, teamOf, toast, useLive, write, type User } from '../lib.ts';
 
 interface Key { id: number; name: string; prefix: string; created_at: string; last_used_at: string | null }
 const { data: keys } = useLive(() => api<Key[]>('GET', '/me/keys'));
@@ -29,6 +29,19 @@ const resetPw = ref('');
 async function reset() { if (await write('PATCH', `/users/${resetting.value!.id}`, { password: resetPw.value })) { resetting.value = null; resetPw.value = ''; toast('Đã đặt lại mật khẩu'); } }
 const changing = ref<User | null>(null);
 async function changeRole() { const u = changing.value!; if (await write('PATCH', `/users/${u.id}`, { role: u.role === 'admin' ? 'member' : 'admin' })) toast('Đã đổi vai trò'); changing.value = null; }
+const teaming = ref<User | null>(null);
+const team = ref<number[]>([]);
+function openTeam(u: User) { teaming.value = u; team.value = teamOf(u.id).map((m) => m.id); }
+// Chỉ một cấp quản lý: bỏ quản trị viên và người đang là quản lý.
+const candidates = computed(() => store.users.filter((u) => team.value.includes(u.id) || teamOf(teaming.value!.id).includes(u) || (u.active && u.id !== teaming.value!.id && u.role !== 'admin' && !teamOf(u.id).length)));
+async function saveTeam() { if (await write('PUT', `/users/${teaming.value!.id}/team`, { member_ids: team.value })) { teaming.value = null; toast('Đã lưu nhóm'); } }
+function roleText(u: User & { manager_ids: number[] }) {
+  const n = teamOf(u.id).length;
+  if (u.role === 'admin') return n ? `quản trị viên, quản lý ${n} người` : 'quản trị viên';
+  if (n) return `quản lý ${n} người`;
+  const managers = store.users.filter((m) => u.manager_ids.includes(m.id)).map((m) => m.name);
+  return managers.length ? `thành viên, do ${managers.join(', ')} quản lý` : 'thành viên';
+}
 const locking = ref<User | null>(null);
 async function setActive(u: User, active: boolean) { if (await write('PATCH', `/users/${u.id}`, { active })) toast(active ? 'Đã mở khoá' : 'Đã khoá tài khoản'); locking.value = null; }
 </script>
@@ -45,7 +58,8 @@ async function setActive(u: User, active: boolean) { if (await write('PATCH', `/
 
     <section class="card p-5">
       <div class="flex items-center justify-between"><h2 class="text-base font-semibold">Thành viên</h2><button v-if="isAdmin()" class="btn" @click="adding = true"><Plus class="size-4" />Thêm</button></div>
-      <ul class="mt-3 divide-y divide-border-strong"><li v-for="u in store.users" :key="u.id" class="flex flex-wrap items-center gap-3 py-3"><Avatar :id="u.id" :name="u.name" size="md" /><div class="min-w-0 flex-1 basis-40"><p class="truncate font-medium">{{ u.name }}</p><p class="text-xs text-muted">{{ u.username }}, {{ u.role === 'admin' ? 'quản trị viên' : 'thành viên' }}{{ u.active ? '' : ', đã khoá' }}</p></div>
+      <ul class="mt-3 divide-y divide-border-strong"><li v-for="u in store.users" :key="u.id" class="flex flex-wrap items-center gap-3 py-3"><Avatar :id="u.id" :name="u.name" size="md" /><div class="min-w-0 flex-1 basis-40"><p class="truncate font-medium">{{ u.name }}</p><p class="text-xs text-muted">{{ u.username }}, {{ roleText(u) }}{{ u.active ? '' : ', đã khoá' }}</p></div>
+        <button v-if="isAdmin() && u.active && !u.manager_ids.length" class="btn h-9 rounded-lg px-3" @click="openTeam(u)">Chọn nhóm</button>
         <template v-if="isAdmin() && u.id !== store.me!.id"><button class="btn h-9 rounded-lg px-3" @click="changing = u">{{ u.role === 'admin' ? 'Hạ xuống thành viên' : 'Lên quản trị viên' }}</button><button class="btn h-9 rounded-lg px-3" @click="resetting = u">Đặt lại mật khẩu</button><button v-if="u.active" class="btn btn-danger h-9 rounded-lg px-3" @click="locking = u">Khoá</button><button v-else class="btn h-9 rounded-lg px-3" @click="setActive(u, true)">Mở khoá</button></template></li></ul>
     </section>
 
@@ -59,6 +73,11 @@ async function setActive(u: User, active: boolean) { if (await write('PATCH', `/
     <div class="mt-6 flex justify-end"><button class="btn btn-primary" @click="newKey = ''">Đã chép</button></div></Modal>
   <Modal v-if="revoking" :title="`Thu hồi khoá “${revoking.name}”?`" @close="revoking = null"><p class="mt-2 text-muted">AI đang dùng khoá này sẽ mất quyền truy cập ngay.</p><div class="mt-6 flex justify-end gap-2"><button class="btn" @click="revoking = null">Huỷ</button><button class="btn btn-danger" @click="revoke">Thu hồi</button></div></Modal>
   <Modal v-if="changing" :title="changing.role === 'admin' ? `Hạ ${changing.name} xuống thành viên?` : `Cho ${changing.name} làm quản trị viên?`" @close="changing = null"><p class="mt-2 text-muted">{{ changing.role === 'admin' ? 'Người này không còn xoá được dữ liệu và quản lý tài khoản.' : 'Người này sẽ xoá được task, feature, project và quản lý mọi tài khoản.' }}</p><div class="mt-6 flex justify-end gap-2"><button class="btn" @click="changing = null">Huỷ</button><button class="btn btn-primary" @click="changeRole">Đổi vai trò</button></div></Modal>
+  <Modal v-if="teaming" :title="`${teaming.name} quản lý những ai?`" @close="teaming = null"><form @submit.prevent="saveTeam">
+    <p class="mt-2 text-muted">Quản lý giao việc, đổi hạn, duyệt xong và xoá task của những người được chọn. Những người đó chỉ đưa task tới Review.</p>
+    <ul class="mt-4 max-h-80 overflow-y-auto"><li v-for="u in candidates" :key="u.id"><label class="flex cursor-pointer items-center gap-3 rounded-xl px-2 py-2 hover:bg-item-hover"><input v-model="team" type="checkbox" :value="u.id" class="size-4 accent-primary" /><Avatar :id="u.id" :name="u.name" /><span class="min-w-0 flex-1 truncate">{{ u.name }}{{ u.active ? '' : ' (đã khoá)' }}</span></label></li></ul>
+    <p v-if="!candidates.length" class="mt-4 text-muted">Không còn ai để chọn: quản trị viên và quản lý khác không nằm dưới quản lý được.</p>
+    <div class="mt-6 flex justify-end gap-2"><button type="button" class="btn" @click="teaming = null">Huỷ</button><button class="btn btn-primary">Lưu</button></div></form></Modal>
   <Modal v-if="locking" :title="`Khoá tài khoản ${locking.name}?`" @close="locking = null"><p class="mt-2 text-muted">Người này bị đăng xuất và khoá MCP của họ ngừng chạy. Task cũ vẫn giữ nguyên.</p><div class="mt-6 flex justify-end gap-2"><button class="btn" @click="locking = null">Huỷ</button><button class="btn btn-danger" @click="setActive(locking, false)">Khoá</button></div></Modal>
   <Modal v-if="resetting" :title="`Đặt lại mật khẩu cho ${resetting.name}`" @close="resetting = null"><form class="mt-5" @submit.prevent="reset"><label class="label" for="rp">Mật khẩu mới</label><input id="rp" v-model="resetPw" class="field" required minlength="8" autocomplete="off" /><div class="mt-6 flex justify-end gap-2"><button type="button" class="btn" @click="resetting = null">Huỷ</button><button class="btn btn-primary">Đặt lại</button></div></form></Modal>
   <Modal v-if="adding" title="Thêm thành viên" @close="adding = false"><form class="mt-5 space-y-4" @submit.prevent="addMember">

@@ -1,7 +1,8 @@
 import { onBeforeUnmount, onMounted, reactive, ref, watch, type Ref } from 'vue';
-import type { Priority, Project, ProjectStatus, FeatureStatus, Task, TaskInput, TaskStatus, User } from '../../server/service.ts';
+import { canDeleteTask, taskChangeError } from '../../server/permissions.ts';
+import type { Member, Priority, Project, ProjectStatus, FeatureStatus, Task, TaskInput, TaskStatus, User } from '../../server/service.ts';
 
-export type { AppEvent, Feature, Priority, Project, Stats, Task, TaskDetail, TaskInput, TaskStatus, User } from '../../server/service.ts';
+export type { AppEvent, Feature, Member, Priority, Project, Stats, Task, TaskDetail, TaskInput, TaskStatus, User } from '../../server/service.ts';
 export type ProjectDetail = ReturnType<import('../../server/service.ts').Service['getProject']>;
 
 // ---------- gọi API ----------
@@ -25,7 +26,7 @@ export async function api<T = unknown>(method: string, url: string, data?: unkno
 // ---------- trạng thái chung ----------
 export const store = reactive({
   me: null as User | null,
-  users: [] as User[],
+  users: [] as Member[],
   projects: [] as Project[],
   version: 0, // tăng sau mỗi lần ghi để các màn đang mở tải lại
   draft: null as TaskInput | null, // form tạo task đang mở với các giá trị điền sẵn
@@ -33,6 +34,11 @@ export const store = reactive({
 });
 export const isAdmin = () => store.me?.role === 'admin';
 export const activeUsers = () => store.users.filter((u) => u.active);
+export const managersOf = (id: number) => store.users.find((u) => u.id === id)?.manager_ids ?? [];
+export const teamOf = (managerId: number) => store.users.filter((u) => u.manager_ids.includes(managerId));
+/** Lý do người đang đăng nhập không được sửa như vậy, null nếu được. Cùng một luật với server. */
+export const denied = (cur: Task | null, patch: TaskInput) => taskChangeError(store.me!, managersOf, cur, patch);
+export const canDelete = (t: Task) => canDeleteTask(store.me!, managersOf, t);
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function toast(text: string, error = false) {
   store.toast = { text, error };
@@ -48,7 +54,7 @@ export async function write<T>(method: string, url: string, data?: unknown): Pro
   } catch (e) { toast((e as Error).message, true); }
 }
 export async function loadShared() {
-  [store.users, store.projects] = await Promise.all([api<User[]>('GET', '/users'), api<Project[]>('GET', '/projects')]);
+  [store.users, store.projects] = await Promise.all([api<Member[]>('GET', '/users'), api<Project[]>('GET', '/projects')]);
 }
 
 /** Tải dữ liệu cho một màn: lúc mở, khi điều kiện đổi, sau mỗi lần ghi, và mỗi 20 giây khi tab đang mở. */

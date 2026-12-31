@@ -5,11 +5,12 @@ import Avatar from '../components/Avatar.vue';
 import PageHead from '../components/PageHead.vue';
 import Progress from '../components/Progress.vue';
 import ProjectTag from '../components/ProjectTag.vue';
-import { api, dm, dueText, percent, projectColor, store, useLive, type Stats } from '../lib.ts';
+import { api, dm, dueText, percent, projectColor, store, teamOf, useLive, type Stats } from '../lib.ts';
 
 const weeks = ref(8);
 const project = ref<number | ''>('');
-const { data, error } = useLive(() => api<Stats>('GET', `/stats?weeks=${weeks.value}${project.value ? `&project_id=${project.value}` : ''}`), () => [weeks.value, project.value]);
+const team = ref(false);
+const { data, error } = useLive(() => api<Stats>('GET', `/stats?weeks=${weeks.value}${project.value ? `&project_id=${project.value}` : ''}${team.value ? `&manager_id=${store.me!.id}` : ''}`), () => [weeks.value, project.value, team.value]);
 
 const maxWeek = computed(() => Math.max(1, ...(data.value?.by_week ?? []).map((w) => w.done)));
 const people = computed(() => [...(data.value?.by_person ?? [])].sort((a, b) => b.done - a.done));
@@ -32,6 +33,7 @@ const tiles = computed(() => {
   <PageHead title="Dashboard">
     <div class="flex flex-wrap items-center gap-3">
       <div class="flex h-10 rounded-xl bg-secondary p-1" role="group" aria-label="Khoảng thời gian"><button v-for="w in [4, 8, 12]" :key="w" class="rounded-lg px-3 outline-hidden transition-colors" :class="weeks === w ? 'bg-surface font-medium shadow-sm' : 'text-foreground/70 hover:text-foreground'" :aria-pressed="weeks === w" @click="weeks = w">{{ w }} tuần</button></div>
+      <button v-if="team || teamOf(store.me!.id).length" class="btn" :class="team ? 'border-focus bg-primary-light hover:bg-primary-light' : ''" :aria-pressed="team" @click="team = !team">Nhóm của tôi</button>
       <select v-model="project" class="field w-52" aria-label="Lọc theo project"><option value="">Mọi project</option><option v-for="p in store.projects" :key="p.id" :value="p.id">{{ p.name }}</option></select>
     </div>
   </PageHead>

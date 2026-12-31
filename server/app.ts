@@ -93,7 +93,7 @@ export async function buildApp(db: Db, o: { secureCookie?: boolean; trustProxy?:
     r.get('/tasks/:id', (req) => service.getTask(pid(req)));
     r.post('/tasks', (req) => service.createTask(actor(req), body.createTask.parse(req.body)));
     r.patch('/tasks/:id', (req) => service.updateTask(actor(req), pid(req), body.updateTask.parse(req.body)));
-    r.delete('/tasks/:id', (req) => { admin(req); service.deleteTask(actor(req), pid(req)); return ok; });
+    r.delete('/tasks/:id', (req) => { service.deleteTask(actor(req), pid(req)); return ok; });
     r.post('/tasks/:id/notes', (req) => service.addNote(actor(req), pid(req), body.note.parse(req.body).text));
 
     r.get('/stats', (req) => service.getStats(statsQuery.parse(req.query)));
@@ -118,10 +118,12 @@ export async function buildApp(db: Db, o: { secureCookie?: boolean; trustProxy?:
       if (uid === req.user.id && (b.active === false || b.role === 'member')) throw new AppError(409, 'self_lock', 'Không tự khoá hoặc hạ quyền chính mình');
       if (!service.listUsers().some((u) => u.id === uid)) throw new AppError(404, 'not_found', 'Không có thành viên này');
       if (b.role) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(b.role, uid);
+      if (b.role === 'admin') db.prepare('DELETE FROM manager_members WHERE member_id = ?').run(uid); // quản trị viên không nằm dưới quản lý nào
       if (b.active !== undefined) db.prepare('UPDATE users SET active = ? WHERE id = ?').run(b.active ? 1 : 0, uid);
       if (b.password) await auth.setPassword(db, uid, b.password);
       return ok;
     });
+    r.put('/users/:id/team', (req) => { service.setTeam(actor(req), pid(req), body.team.parse(req.body).member_ids); return ok; });
   }, { prefix: '/api' });
 
   // ---------- MCP: khoá cá nhân trong header Authorization ----------

@@ -2,7 +2,7 @@
 import { Bot, CircleAlert, Trash2, X } from '@lucide/vue';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ago, api, dm, isAdmin, PRIORITY, projectColor, STATUS, store, toast, write, type AppEvent, type ProjectDetail, type Task, type TaskDetail, type TaskInput, type TaskStatus } from '../lib.ts';
+import { ago, api, canDelete, denied, dm, managersOf, PRIORITY, projectColor, STATUS, store, toast, write, type AppEvent, type ProjectDetail, type Task, type TaskDetail, type TaskInput, type TaskStatus } from '../lib.ts';
 import Avatar from './Avatar.vue';
 import Modal from './Modal.vue';
 import StatusIcon from './StatusIcon.vue';
@@ -38,7 +38,7 @@ watch([taskId, () => store.draft], async ([id, draft]) => {
       if (taskId.value !== id) return;
       task.value = t; fill(t);
     } catch (e) { error.value = (e as Error).message; }
-  } else if (draft) { task.value = undefined; fill(draft); }
+  } else if (draft) { task.value = undefined; fill(draft); if (denied(null, form)) form.assignee_id = null; }
 }, { immediate: true });
 watch(() => form.project_id, async (id) => {
   features.value = [];
@@ -69,6 +69,15 @@ async function save(patch: TaskInput) {
     await refresh(id);
   } else fill(task.value);
 }
+/** Lý do không được đổi như vậy. Task mới thì xét cả form, vì mọi ô được gửi cùng lúc. */
+const why = (patch: TaskInput) => (isNew.value ? denied(null, { ...form, ...patch }) : task.value ? denied(task.value, patch) : null);
+const planLock = computed(() => (isNew.value ? null : why({ priority: task.value?.priority === 'high' ? 'low' : 'high' })));
+const approvers = computed(() => {
+  if (form.status === 'done' || !why({ status: 'done' })) return '';
+  const ids = managersOf(form.assignee_id ?? store.me!.id);
+  return store.users.filter((u) => ids.includes(u.id)).map((u) => u.name).join(' hoặc ');
+});
+const nextAssignee = (id: number) => (form.assignee_id === id ? null : id);
 function saveTitle() {
   if (!isNew.value && !form.title.trim()) { form.title = task.value!.title; return; }
   save({ title: form.title });
@@ -117,8 +126,8 @@ const projects = computed(() => store.projects.filter((p) => p.status !== 'done'
         <header class="flex h-16 shrink-0 items-center gap-2 border-b border-border px-5 sm:px-6">
           <span class="font-semibold">{{ isNew ? 'Task mới' : `Task #${taskId}` }}</span>
           <span v-if="saving && !isNew" class="text-xs text-muted">Đang lưu…</span>
-          <button v-if="task && isAdmin()" class="btn-icon ml-auto hover:text-rose-700" aria-label="Xoá task" title="Xoá task" @click="confirming = true"><Trash2 class="size-4" /></button>
-          <button class="btn-icon" :class="!(task && isAdmin()) && 'ml-auto'" aria-label="Đóng" @click="close"><X class="size-4" /></button>
+          <button v-if="task && canDelete(task)" class="btn-icon ml-auto hover:text-rose-700" aria-label="Xoá task" title="Xoá task" @click="confirming = true"><Trash2 class="size-4" /></button>
+          <button class="btn-icon" :class="!(task && canDelete(task)) && 'ml-auto'" aria-label="Đóng" @click="close"><X class="size-4" /></button>
         </header>
 
         <p v-if="error" class="p-6 text-red-700">{{ error }}</p>
@@ -130,14 +139,15 @@ const projects = computed(() => store.projects.filter((p) => p.status !== 'done'
 
             <fieldset><legend class="label">Trạng thái</legend>
               <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <button v-for="(label, s) in STATUS" :key="s" type="button" :aria-pressed="form.status === s" class="btn px-2" :class="form.status === s && 'border-focus bg-primary-light hover:bg-primary-light'" @click="form.status = s; save({ status: s })"><StatusIcon :status="s" />{{ label }}</button>
+                <button v-for="(label, s) in STATUS" :key="s" type="button" :aria-pressed="form.status === s" :disabled="form.status !== s && !!why({ status: s })" :title="(form.status !== s && why({ status: s })) || undefined" class="btn px-2" :class="form.status === s && 'border-focus bg-primary-light hover:bg-primary-light'" @click="form.status = s; save({ status: s })"><StatusIcon :status="s" />{{ label }}</button>
               </div>
+              <p v-if="approvers" class="mt-2 text-xs text-muted">Làm xong thì chuyển sang Review, {{ approvers }} duyệt.</p>
             </fieldset>
 
             <fieldset><legend class="label">Người làm</legend>
               <div class="flex flex-wrap gap-2">
-                <button v-for="u in people" :key="u.id" type="button" :aria-pressed="form.assignee_id === u.id" class="btn h-9 max-w-full gap-1.5 rounded-lg pr-3 pl-1.5 font-normal" :class="form.assignee_id === u.id && 'border-focus bg-primary-light font-medium hover:bg-primary-light'"
-                  @click="form.assignee_id = form.assignee_id === u.id ? null : u.id; save({ assignee_id: form.assignee_id })"><Avatar :id="u.id" :name="u.name" /><span class="truncate">{{ u.name }}</span></button>
+                <button v-for="u in people" :key="u.id" type="button" :aria-pressed="form.assignee_id === u.id" :disabled="!!why({ assignee_id: nextAssignee(u.id) })" :title="why({ assignee_id: nextAssignee(u.id) }) || undefined" class="btn h-9 max-w-full gap-1.5 rounded-lg pr-3 pl-1.5 font-normal" :class="form.assignee_id === u.id && 'border-focus bg-primary-light font-medium hover:bg-primary-light'"
+                  @click="form.assignee_id = nextAssignee(u.id); save({ assignee_id: form.assignee_id })"><Avatar :id="u.id" :name="u.name" /><span class="truncate">{{ u.name }}</span></button>
               </div>
             </fieldset>
 
@@ -147,9 +157,9 @@ const projects = computed(() => store.projects.filter((p) => p.status !== 'done'
               <div><label class="label" for="t-feature">Feature</label>
                 <select id="t-feature" v-model="form.feature_id" class="field" :disabled="!form.project_id" @change="save({ feature_id: form.feature_id })"><option :value="null">Không thuộc feature</option><option v-for="f in features" :key="f.id" :value="f.id">{{ f.name }}</option></select></div>
               <div><label class="label" for="t-due">Hạn</label>
-                <input id="t-due" type="date" class="field" :value="form.deadline ?? ''" @change="form.deadline = ($event.target as HTMLInputElement).value || null; save({ deadline: form.deadline })" /></div>
+                <input id="t-due" type="date" class="field" :disabled="!!planLock" :title="planLock || undefined" :value="form.deadline ?? ''" @change="form.deadline = ($event.target as HTMLInputElement).value || null; save({ deadline: form.deadline })" /></div>
               <div><label class="label" for="t-prio">Ưu tiên</label>
-                <select id="t-prio" v-model="form.priority" class="field" @change="save({ priority: form.priority })"><option v-for="(label, p) in PRIORITY" :key="p" :value="p">{{ label }}</option></select></div>
+                <select id="t-prio" v-model="form.priority" class="field" :disabled="!!planLock" :title="planLock || undefined" @change="save({ priority: form.priority })"><option v-for="(label, p) in PRIORITY" :key="p" :value="p">{{ label }}</option></select></div>
             </div>
 
             <div v-if="form.status !== 'done'">

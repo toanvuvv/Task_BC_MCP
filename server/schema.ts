@@ -29,11 +29,12 @@ export const body = {
   setup: user.extend({ code: z.string().max(80) }),
   createUser: user.extend({ role: z.enum(['admin', 'member']).default('member') }),
   updateUser: z.strictObject({ active: z.boolean().optional(), role: z.enum(['admin', 'member']).optional(), password: password.optional() }),
+  team: z.strictObject({ member_ids: z.array(id).max(500) }),
   changePassword: z.strictObject({ current: z.string().max(200), password }),
   apiKey: z.strictObject({ name: z.string().trim().min(1, 'Không được để trống').max(60) }),
 };
 export const taskQuery = z.object({
   project_id: z.coerce.number().int().positive().optional(), assignee_id: z.coerce.number().int().positive().optional(),
-  feature_id: z.coerce.number().int().positive().optional(), done_since: day.optional(),
+  feature_id: z.coerce.number().int().positive().optional(), manager_id: z.coerce.number().int().positive().optional(), done_since: day.optional(),
 });
-export const statsQuery = z.object({ weeks: z.coerce.number().int().min(1).max(52).optional(), project_id: z.coerce.number().int().positive().optional() });
+export const statsQuery = z.object({ weeks: z.coerce.number().int().min(1).max(52).optional(), project_id: z.coerce.number().int().positive().optional(), manager_id: z.coerce.number().int().positive().optional() });

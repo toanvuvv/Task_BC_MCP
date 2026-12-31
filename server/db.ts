@@ -91,6 +91,16 @@ const MIGRATIONS = [
   );
   CREATE INDEX events_entity ON events(entity, entity_id);
   `,
+  // Ai có ít nhất một dòng ở cột manager_id thì là quản lý, không lưu thêm vai trò riêng.
+  `
+  CREATE TABLE manager_members (
+    manager_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    member_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (manager_id, member_id),
+    CHECK (manager_id <> member_id)
+  );
+  CREATE INDEX manager_members_member ON manager_members(member_id);
+  `,
 ];
 
 export function openDb(path: string): Db {

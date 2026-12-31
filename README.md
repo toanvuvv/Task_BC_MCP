@@ -17,6 +17,12 @@ Mở http://localhost:4600. Lần chạy thật đầu tiên, log in ra **mã c�
 
 Quản trị viên quản lý tài khoản và xoá được task, feature, project. Thành viên xem, tạo, sửa được mọi thứ nhưng không xoá.
 
+**Quản lý:** ở Cài đặt, quản trị viên bấm "Chọn nhóm" để chọn ai phụ trách ai. Với task của người có quản lý:
+
+- Họ tự làm và đưa tới Review. Quản lý của họ hoặc quản trị viên duyệt xong, mở lại, đổi hạn, ưu tiên, người làm và xoá task.
+- Ai cũng xem, ghi chú, sửa nội dung, báo kẹt được. Task chưa có người thì ai cũng tự nhận được.
+- Một người có thể có nhiều quản lý. Chỉ có một cấp: quản lý không nằm dưới quản lý khác. Người chưa có quản lý làm như bình thường.
+
 Sửa code: `npm run dev:api` và `npm run dev:web` (http://localhost:5180). Kiểm tra: `npm run typecheck`, `npm test`.
 
 ## Đưa lên server
@@ -52,5 +58,6 @@ Báo cáo tuần: đặt lịch trong Maus, ví dụ "17h thứ 6 hằng tuần,
 ## Cấu trúc
 
 - `server/service.ts`: toàn bộ luật và thống kê; web và MCP cùng gọi vào đây
+- `server/permissions.ts`: luật quản lý, server và web dùng chung
 - `server/app.ts`: REST và đăng nhập. `server/mcp.ts`: tool cho AI. `server/db.ts`: bảng và nâng cấp DB
 - `web/src/views/`: các màn hình. Màu và font ở `web/src/tokens.css`

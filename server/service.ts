@@ -1,5 +1,6 @@
 // Toàn bộ luật nghiệp vụ. REST (web) và MCP (AI) đều gọi vào đây, không nơi nào tự viết SQL ghi riêng.
 import { tx, type Db } from './db.ts';
+import { canDeleteTask, taskChangeError } from './permissions.ts';
 
 export const TASK_STATUSES = ['todo', 'doing', 'review', 'done'] as const;
 export const PRIORITIES = ['low', 'normal', 'high'] as const;
@@ -10,6 +11,8 @@ export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 export type FeatureStatus = 'empty' | 'todo' | 'doing' | 'done';
 
 export interface User { id: number; username: string; name: string; role: 'admin' | 'member'; active: number }
+/** manager_ids chỉ gồm quản lý đang hoạt động: quản lý bị khoá thì task không phải chờ họ duyệt. */
+export interface Member extends User { manager_ids: number[] }
 export interface Actor { user: User; via: 'web' | 'mcp' }
 
 export interface Task {
@@ -35,7 +38,7 @@ export interface TaskInput {
 }
 export interface ProjectInput { name?: string; description?: string; status?: ProjectStatus; owner_id?: number | null; deadline?: string | null }
 export interface TaskFilter {
-  project_id?: number; feature_id?: number; assignee_id?: number; status?: TaskStatus[]; overdue?: boolean; blocked?: boolean;
+  project_id?: number; feature_id?: number; assignee_id?: number; manager_id?: number; status?: TaskStatus[]; overdue?: boolean; blocked?: boolean;
   search?: string; done_since?: string; limit?: number; offset?: number;
 }
 
@@ -76,8 +79,42 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
       .run(entity, id, label, actor.user.id, actor.via, action, JSON.stringify(changes), stamp());
   }
 
-  const listUsers = () =>
-    db.prepare('SELECT id, username, name, role, active FROM users ORDER BY active DESC, id').all() as unknown as User[];
+  function listUsers(): Member[] {
+    const links = db.prepare('SELECT m.manager_id, m.member_id FROM manager_members m JOIN users u ON u.id = m.manager_id WHERE u.active = 1 ORDER BY m.manager_id')
+      .all() as unknown as { manager_id: number; member_id: number }[];
+    const users = db.prepare('SELECT id, username, name, role, active FROM users ORDER BY active DESC, id').all() as unknown as User[];
+    return users.map((u) => ({ ...u, manager_ids: links.filter((l) => l.member_id === u.id).map((l) => l.manager_id) }));
+  }
+  const managersOf = (id: number) =>
+    (db.prepare('SELECT m.manager_id id FROM manager_members m JOIN users u ON u.id = m.manager_id WHERE m.member_id = ? AND u.active = 1')
+      .all(id) as unknown as { id: number }[]).map((r) => r.id);
+
+  /** Thay toàn bộ danh sách người mà một quản lý phụ trách; danh sách rỗng là thôi làm quản lý. */
+  function setTeam(actor: Actor, managerId: number, memberIds: number[]) {
+    if (actor.user.role !== 'admin') throw new AppError(403, 'forbidden', 'Chỉ quản trị viên chọn được ai quản lý ai');
+    const users = listUsers();
+    const manager = users.find((u) => u.id === managerId && u.active);
+    if (!manager) throw notFound('thành viên', managerId);
+    const ids = [...new Set(memberIds)];
+    if (ids.length && manager.manager_ids.length) throw new AppError(409, 'nested_team', `${manager.name} đang có quản lý, nên không làm quản lý của người khác được`);
+    for (const id of ids) {
+      const u = users.find((x) => x.id === id);
+      if (!u) throw notFound('thành viên', id);
+      if (id === managerId) throw new AppError(400, 'bad_team', 'Không tự quản lý chính mình');
+      if (u.role === 'admin') throw new AppError(409, 'bad_team', `${u.name} là quản trị viên, không đặt dưới quản lý được`);
+      if (db.prepare('SELECT 1 FROM manager_members WHERE manager_id = ?').get(id)) throw new AppError(409, 'nested_team', `${u.name} đang là quản lý, không đặt dưới quản lý khác được`);
+    }
+    tx(db, () => {
+      // Liên kết còn sót với quản lý đã bị khoá: bỏ đi, để mở khoá lại không thành hai cấp.
+      if (ids.length) db.prepare('DELETE FROM manager_members WHERE member_id = ?').run(managerId);
+      db.prepare('DELETE FROM manager_members WHERE manager_id = ?').run(managerId);
+      for (const id of ids) db.prepare('INSERT INTO manager_members (manager_id, member_id) VALUES (?,?)').run(managerId, id);
+    });
+  }
+  function checkTaskChange(actor: Actor, cur: Task | null, patch: TaskInput) {
+    const reason = taskChangeError(actor.user, managersOf, cur, patch);
+    if (reason) throw new AppError(403, 'forbidden', reason);
+  }
 
   // ---------- project ----------
   function listProjects(): Project[] {
@@ -179,6 +216,7 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
     if (f.project_id !== undefined) add('t.project_id = ?', f.project_id);
     if (f.feature_id !== undefined) add('t.feature_id = ?', f.feature_id);
     if (f.assignee_id !== undefined) add('t.assignee_id = ?', f.assignee_id);
+    if (f.manager_id !== undefined) add('t.assignee_id IN (SELECT member_id FROM manager_members WHERE manager_id = ?)', f.manager_id);
     if (f.status?.length) add(`t.status IN (${f.status.map(() => '?').join(',')})`, ...f.status);
     if (f.overdue) add(`t.status <> 'done' AND t.deadline < ?`, today());
     if (f.blocked) add(`t.status <> 'done' AND t.blocked_reason IS NOT NULL`);
@@ -222,6 +260,7 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
   function createTask(actor: Actor, input: TaskInput & { title: string }) {
     const t = placeTask(input);
     checkUser(t.assignee_id);
+    checkTaskChange(actor, null, t);
     const status = t.status ?? 'todo';
     const at = stamp();
     return tx(db, () => {
@@ -240,6 +279,7 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
     const cur = taskRow(id);
     const next: TaskInput & { started_at?: string; done_at?: string | null } = placeTask(input, cur);
     if (next.assignee_id !== cur.assignee_id) checkUser(next.assignee_id);
+    checkTaskChange(actor, cur, next);
     if (next.blocked_reason !== undefined) next.blocked_reason = next.blocked_reason || null;
     if (next.status && next.status !== cur.status) {
       if (next.status === 'done') {
@@ -264,6 +304,7 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
   }
   function deleteTask(actor: Actor, id: number) {
     const cur = taskRow(id);
+    if (!canDeleteTask(actor.user, managersOf, cur)) throw new AppError(403, 'forbidden', 'Chỉ quản trị viên hoặc quản lý của người làm xoá được task');
     tx(db, () => {
       db.prepare('DELETE FROM tasks WHERE id = ?').run(id);
       log(actor, 'task', id, cur.title, 'delete');
@@ -304,12 +345,12 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
   }
 
   // ---------- thống kê: dashboard và tool get_stats dùng chung hàm này ----------
-  function getStats({ weeks = 8, project_id }: { weeks?: number; project_id?: number } = {}) {
+  function getStats({ weeks = 8, project_id, manager_id }: { weeks?: number; project_id?: number; manager_id?: number } = {}) {
     if (project_id !== undefined) getProject(project_id);
     const day = today();
     const thisMonday = mondayOf(day);
     const from = addDays(thisMonday, -7 * (weeks - 1));
-    const all = listTasks({ project_id, limit: 1e6 }).items;
+    const all = listTasks({ project_id, manager_id, limit: 1e6 }).items;
     const open = all.filter((t) => t.status !== 'done');
     const doneDay = (t: Task) => localDay(new Date(t.done_at!));
     const done = all.filter((t) => t.status === 'done' && doneDay(t) >= from);
@@ -332,13 +373,13 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
         overdue: mine.filter((t) => t.overdue).length, blocked: mine.filter((t) => t.blocked_reason).length,
       };
     };
-    const people = listUsers().map((u) => ({ active: u.active, ...person(u.id, u.name) }))
+    const people = listUsers().filter((u) => manager_id === undefined || u.manager_ids.includes(manager_id)).map((u) => ({ active: u.active, ...person(u.id, u.name) }))
       .filter((p) => p.active || p.done || p.todo || p.doing || p.review).map(({ active: _, ...p }) => p);
     const nobody = person(null, 'Chưa giao');
     if (nobody.done || nobody.todo || nobody.doing || nobody.review) people.push(nobody);
 
     return {
-      today: day, from, weeks, project_id: project_id ?? null,
+      today: day, from, weeks, project_id: project_id ?? null, manager_id: manager_id ?? null,
       totals: {
         done: done.length, open: open.length, todo: count(open, 'todo'), doing: count(open, 'doing'), review: count(open, 'review'),
         overdue: open.filter((t) => t.overdue).length, blocked: open.filter((t) => t.blocked_reason).length,
@@ -347,7 +388,14 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
       },
       by_week, by_person: people,
       by_project: listProjects().filter((p) => (project_id === undefined ? p.status !== 'done' : p.id === project_id))
-        .map((p) => ({ project_id: p.id, name: p.name, status: p.status, deadline: p.deadline, total: p.total, done: p.done, overdue: p.overdue, blocked: p.blocked })),
+        .map((p) => {
+          // Đếm từ danh sách đã lọc, để khi xem theo nhóm thì tiến độ chỉ tính task của nhóm.
+          const tasks = all.filter((t) => t.project_id === p.id);
+          return {
+            project_id: p.id, name: p.name, status: p.status, deadline: p.deadline, total: tasks.length, done: count(tasks, 'done'),
+            overdue: tasks.filter((t) => t.overdue).length, blocked: tasks.filter((t) => t.status !== 'done' && t.blocked_reason).length,
+          };
+        }).filter((p) => manager_id === undefined || p.total),
       attention: open.filter((t) => t.overdue || t.blocked_reason)
         .sort((a, b) => (a.deadline ?? '9').localeCompare(b.deadline ?? '9')).slice(0, 20)
         .map((t) => ({ id: t.id, title: t.title, assignee_id: t.assignee_id, assignee_name: t.assignee_name, project_id: t.project_id,
@@ -356,7 +404,7 @@ export function createService(db: Db, now: () => Date = () => new Date()) {
   }
 
   return {
-    listUsers, listProjects, getProject, createProject, updateProject, deleteProject, createFeature, updateFeature, deleteFeature,
+    listUsers, setTeam, listProjects, getProject, createProject, updateProject, deleteProject, createFeature, updateFeature, deleteFeature,
     listTasks, getTask, createTask, updateTask, deleteTask, addNote, listEvents, getStats,
   };
 }
